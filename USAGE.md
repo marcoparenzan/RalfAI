@@ -266,6 +266,8 @@ indietro.
 
 ### Vedere le immagini del progetto (`Image.View`)
 
+Tutto il lavoro con le immagini (allegati, `Image.View`, generazione, modifiche, limiti) è spiegato in [IMAGES.md](IMAGES.md).
+
 L'agente può guardare le immagini della cartella (PNG, JPEG, GIF, WebP), non solo leggerne il nome: lo strumento
 `Image.View` riceve fino a 8 percorsi per chiamata e il modello vede le immagini subito dopo. Serve per descrivere uno
 stile grafico, leggere uno screenshot, confrontare versioni di un disegno. Con `detail: low` le immagini sono ridotte a
