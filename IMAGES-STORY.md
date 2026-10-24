@@ -1,7 +1,8 @@
 # La storia di un'immagine in RalfAI
 
 Questo documento segue un'immagine dentro RalfAI: come entra, cosa le succede, come arriva al modello, come ne nascono
-altre. Il codice citato è quello vero, in estratti accorciati. Per l'uso pratico vedi [IMAGES.md](IMAGES.md).
+altre. Il codice citato è quello vero, in estratti accorciati. Per l'uso pratico vedi [IMAGES.md](IMAGES.md); la stessa
+storia in 13 slide, con note per chi presenta, è [IMAGES-STORY.pptx](IMAGES-STORY.pptx).
 
 Il filo conduttore è un caso reale: `refs/marco1.png`, un disegno in bianco e nero su sfondo trasparente, da cui si
 vuole ottenere lo stesso personaggio in pose diverse.
