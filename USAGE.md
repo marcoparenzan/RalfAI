@@ -278,6 +278,20 @@ con `ReadFile`.
 - Diverso dagli allegati (`@file.png` o `Ctrl+V` nel prompt), che scegli tu: con `Image.View` è l'agente a decidere quali
   guardare.
 
+### Generare immagini da riferimenti (`Image.GenerateAI`)
+
+Con un modello di immagini configurato (`AzureAIFoundry:ImageModelId` o `OpenAI:ImageModelId`), `Image.GenerateAI` crea
+un'immagine dal testo. Con `referencePaths` riceve anche **immagini del progetto come riferimento**, fino a 16: il
+generatore vede i pixel, non solo la descrizione, quindi mantiene l'identità di un personaggio, uno stile o una
+composizione. Esempio da chiedere a Ralf: "genera `poses/marco/saluta.png` 1024×1024 usando `refs/marco1.png` come
+riferimento, mentre saluta". Con riferimenti la richiesta va all'endpoint `images/edits`.
+
+- WebP e GIF vengono convertiti in PNG (l'endpoint accetta solo PNG e JPEG); oltre 2048 px vengono ridotti.
+- Le parti **trasparenti** diventano bianche, sia per i riferimenti sia per `Image.View` e per gli allegati: i modelli
+  vedono la trasparenza come nero (un disegno su sfondo trasparente veniva descritto "su fondo nero" e il generatore lo
+  ridisegnava su nero). Per un risultato con sfondo trasparente c'è `transparentBackground`.
+- Dopo la generazione conviene far controllare il risultato a Ralf con `Image.View`.
+
 ### Progresso e costi
 
 Lo spinner mostra preparazione, rate limit, attesa modello, tool, estrazione usage e salvataggio.

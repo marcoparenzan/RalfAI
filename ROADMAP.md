@@ -270,6 +270,13 @@ Prima era di sola lettura sui file del progetto, e il suo prompt vietava di scri
 immagini generate per provare il contesto che stava progettando. Ora ha tutti gli strumenti `FileSystem` e la regola di
 scrivere quando l'utente lo chiede, senza cambiare di sua iniziativa i file esistenti; `/undo` resta disponibile.
 
+### Immagini di riferimento per `Image.GenerateAI`; trasparenza vista come bianco (2026-10-24)
+Il servizio sapeva già mandare immagini di riferimento all'endpoint `images/edits`, ma lo strumento non lo esponeva: ora
+`Image.GenerateAI` ha `referencePaths` (fino a 16, WebP/GIF convertiti in PNG, max 2048 px) e `transparentBackground`.
+Provato col modello vero (`gpt-image-2.5-flare`) su un disegno dell'utente: personaggio e stile mantenuti. La prova ha
+mostrato che i modelli vedono la trasparenza come nero (descrizione "su fondo nero", immagine generata su nero): le parti
+trasparenti ora diventano bianche per riferimenti, `Image.View` e allegati, e il risultato rifatto è su bianco. 9 test nuovi.
+
 ## 📋 Pianificato
 
 ### Prossimi passi, in ordine di priorità

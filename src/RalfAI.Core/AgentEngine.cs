@@ -413,7 +413,7 @@ public sealed class AgentEngine
     private static string FriendlyToolName(string name) { var i = name.IndexOf('_'); return i > 0 ? name[..i] + "." + name[(i + 1)..] : name; }
     private static string UniversalPrompt(bool speech, bool imageGen, bool imageView) => "\n\n## Engine tools\nAI.Ask and JPG/PNG manipulation are available."
         + (imageView ? " Image.View shows you image files of the project (PNG, JPEG, GIF, WebP): when the content of a picture matters, look at it instead of guessing from its name." : "")
-        + (imageGen ? " Image.GenerateAI is available." : "") + (speech ? " Speech.Speak and Speech.Listen are available." : "")
+        + (imageGen ? " Image.GenerateAI is available; to keep a character, a style or a layout consistent, pass the project's images as referencePaths rather than describing them." : "") + (speech ? " Speech.Speak and Speech.Listen are available." : "")
         + "\n\n## Efficiency\nEvery model round-trip is slow and re-sends the whole conversation. When several tool calls do not depend on each other "
         + "(writing multiple files, reading several files, listing folders), issue them together in the same response instead of one per turn, "
         + "and skip re-reading files you just wrote."

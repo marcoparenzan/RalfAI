@@ -14,7 +14,8 @@ public sealed record ImageReference(BinaryData Content, string FileName, string 
 /// </summary>
 public sealed class ImageGenerationService
 {
-    private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient HttpClient = SharedHttpClient;
 
     private readonly ImageClient? client;
     private readonly Uri? endpoint;
@@ -26,6 +27,10 @@ public sealed class ImageGenerationService
         this.client = client;
         ModelId = modelId;
     }
+
+    /// <summary>A REST service sending its requests through <paramref name="httpClient"/> - for tests.</summary>
+    internal ImageGenerationService(Uri endpoint, string apiKey, string modelId, bool useApiKeyHeader, HttpClient httpClient)
+        : this(endpoint, apiKey, modelId, useApiKeyHeader) => HttpClient = httpClient;
 
     private ImageGenerationService(Uri endpoint, string apiKey, string modelId, bool useApiKeyHeader)
     {

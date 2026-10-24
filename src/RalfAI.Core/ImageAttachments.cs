@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 
 namespace RalfAI;
@@ -83,16 +84,23 @@ public static partial class ImageAttachments
             var (width, height, resized) = (size.Width, size.Height, false);
 
             // Large images cost many tokens for no gain: shrink to at most maxSide px (WebP/GIF are re-encoded as PNG).
-            if (Math.Max(width, height) > maxSide)
+            var tooBig = Math.Max(width, height) > maxSide;
+            // Models see transparent pixels as black: a drawing on a transparent background became "on a black background"
+            // when described, and the image generator kept the black. Put it on white, as image viewers show it.
+            using var source = mediaType == "image/jpeg" ? null : Image.Load<Rgba32>(bytes);   // JPEG has no transparency
+            var transparent = source is not null && HasTransparency(source);
+            if (tooBig || transparent)
             {
-                using var source = Image.Load(bytes);
-                source.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(maxSide, maxSide) }));
+                using var loaded = source is null ? Image.Load(bytes) : null;
+                var image = (Image?)source ?? loaded!;
+                if (tooBig) image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(maxSide, maxSide) }));
+                if (transparent) image.Mutate(x => x.BackgroundColor(Color.White));
                 if (mediaType is not "image/jpeg") mediaType = "image/png";
                 using var output = new MemoryStream();
-                if (mediaType == "image/png") source.Save(output, new PngEncoder());
-                else source.Save(output, new JpegEncoder { Quality = 90 });
+                if (mediaType == "image/png") image.Save(output, new PngEncoder { ColorType = PngColorType.Rgb });
+                else image.Save(output, new JpegEncoder { Quality = 90 });
                 bytes = output.ToArray();
-                (width, height, resized) = (source.Width, source.Height, true);
+                (width, height, resized) = (image.Width, image.Height, tooBig);
             }
 
             return (new ImageAttachment(fullPath, System.IO.Path.GetFileName(fullPath), mediaType, BinaryData.FromBytes(bytes), width, height, resized), null);
@@ -101,5 +109,17 @@ public static partial class ImageAttachments
         {
             return (null, ex.Message);
         }
+    }
+
+    private static bool HasTransparency(Image<Rgba32> image)
+    {
+        var found = false;
+        image.ProcessPixelRows(rows =>
+        {
+            for (var y = 0; y < rows.Height && !found; y++)
+                foreach (var pixel in rows.GetRowSpan(y))
+                    if (pixel.A < 255) { found = true; break; }
+        });
+        return found;
     }
 }
