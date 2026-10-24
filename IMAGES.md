@@ -1,7 +1,8 @@
 # Immagini in RalfAI
 
 Come RalfAI lavora con le immagini: cosa vede il modello, come le crea e le modifica, cosa è supportato e cosa no.
-Per le altre funzioni vedi [USAGE.md](USAGE.md).
+Per le altre funzioni vedi [USAGE.md](USAGE.md); come funziona dentro, passo per passo, è raccontato in
+[IMAGES-STORY.md](IMAGES-STORY.md).
 
 ## In breve
 
