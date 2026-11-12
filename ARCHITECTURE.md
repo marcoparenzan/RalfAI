@@ -10,7 +10,7 @@
   `ContextRegistry` li elenca a ogni richiesta; l'unico contesto nel codice è `ContextDesignerContext` (`contexts`), che
   crea e modifica gli altri con `ContextsPlugin`. `ToolCatalog` collega i nomi in `tools` agli strumenti.
 - `src/RalfAI.Tests`: test xUnit di editor, metriche, strumenti sui file, `/undo`, limiti e del ciclo del turno (vedi sotto).
-- `ops/install-tool.ps1`: packaging e install/update globale o locale.
+- `ops/install-tool.ps1`: impacchetta il tool nel feed locale (mai nel repo) e lo installa o aggiorna, globale o locale; si ferma se la stessa versione avrebbe contenuto nuovo o se `ralf` è in esecuzione, e verifica `ralf --version` (`-DryRun` per vedere il piano).
 
 `AgentEngine` espone eventi `Progress`, `ToolCallStarted`, `ToolCallCompleted` e `Notice`: i
 frontend mostrano attività osservabile senza ricostruire ragionamenti privati. `TurnMetrics`

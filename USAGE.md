@@ -492,9 +492,22 @@ chiama: il modello non spiega la risposta.
 ## Installazione/aggiornamento tool CLI
 
 ```powershell
-.\ops\install-tool.ps1        # globale
-.\ops\install-tool.ps1 -Local # manifest locale sotto src
+.\ops\install-tool.ps1           # globale
+.\ops\install-tool.ps1 -Local    # manifest locale sotto src
+.\ops\install-tool.ps1 -DryRun   # mostra cosa farebbe, non cambia nulla
+.\ops\install-tool.ps1 -Feed D:\Dev\NuGetLocalFeed   # feed esplicito
 ```
+
+Lo script impacchetta il tool (`src/RalfAI`) nel **feed locale**, cioè la sorgente `NuGetLocalFeed` di `%APPDATA%\NuGet\NuGet.Config`
+(o `-Feed`): mai dentro il repository, e nessun feed viene creato. Poi installa o aggiorna e controlla che `ralf --version` riporti
+la versione installata. Per aggiornare basta alzare `<Version>` in `src/RalfAI/RalfAI.csproj` e lanciarlo.
+
+- **Stessa versione, contenuto nuovo**: NuGet tiene in cache una versione per numero, quindi installerebbe la copia vecchia. Se un file del
+  tool, del motore, dei provider o dei contesti (`config/contexts`) è più recente del pacchetto già nel feed, lo script si ferma e chiede
+  una versione nuova. Se la versione è già installata e nulla è cambiato, non fa niente.
+- **`ralf` in esecuzione**: Windows non permette di sostituire un tool in uso; lo script elenca i processi (PID e ora di avvio) e si ferma.
+- Il pacchetto del tool non ha dipendenze NuGet (è un `DotnetTool` autosufficiente): `RalfAI.Core`, `Abstractions` e `Providers` come pacchetti
+  separati, per altri host, si impacchettano a parte con `dotnet pack -o <feed>` e una versione nuova.
 
 ## Contesti (file YAML)
 

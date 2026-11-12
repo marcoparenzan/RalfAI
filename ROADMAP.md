@@ -348,6 +348,14 @@ l'agente non sapeva dov'era la regola. Un file di contesto mai modificato si agg
 modificato a mano no (vedi USAGE, "Contesti"). Il test sulle impronte (`index.yaml`) passa; il comportamento del modello con il nuovo
 prompt non è stato provato.
 
+### Aggiornare il tool in un comando; lavoro messo al sicuro (2026-11-12)
+`ops/install-tool.ps1` impacchetta ora nel feed locale (`NuGetLocalFeed`, mai in `src/nupkg`), si ferma se la stessa versione avrebbe contenuto
+nuovo (la cache di NuGet installerebbe la copia vecchia) o se `ralf` è in esecuzione, verifica `ralf --version` dopo l'installazione e ha
+`-DryRun`. Provato in PowerShell 5.1 e 7 sui casi "già aggiornato", "pacchetto più vecchio dei sorgenti", "da impacchettare" e "feed assente";
+il percorso impacchetta-e-installa dello script nuovo non è stato ancora eseguito davvero (alla prossima versione). Il lavoro non committato
+(motore, CLI, contesti, portale) è in due commit; i test del portale sono nella soluzione e `dotnet test src/RalfAI.sln` esegue entrambe le suite.
+Restano fuori dai commit solo i log di Ralf (`.ralfai/session.md`, `cost-history.jsonl`).
+
 ## 📋 Pianificato
 
 ### Prossimi passi, in ordine di priorità
