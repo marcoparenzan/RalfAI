@@ -16,17 +16,22 @@ public sealed class FileBrowser
     /// <summary>Default external editor command when nothing is configured (see <see cref="Pick"/>).</summary>
     public const string DefaultEditor = "code.exe";
 
+    /// <summary>Placeholder in the <c>FolderCommand</c> template replaced with the current folder.</summary>
+    public const string CurrentFolderPlaceholder = "$currentFolder";
+
     private readonly string _editorCommand;
+    private readonly string? _folderCommand;
     private string _path;
     private List<DirectoryEntry> _entries = [];
     private int _selected;
     private int _scrollOffset;
     private string? _message;
 
-    private FileBrowser(string startDirectory, string editorCommand)
+    private FileBrowser(string startDirectory, string editorCommand, string? folderCommand)
     {
         _path = Directory.Exists(startDirectory) ? Path.GetFullPath(startDirectory) : Directory.GetCurrentDirectory();
         _editorCommand = editorCommand;
+        _folderCommand = string.IsNullOrWhiteSpace(folderCommand) ? null : folderCommand.Trim();
         Reload();
     }
 
@@ -39,7 +44,12 @@ public sealed class FileBrowser
     /// Command used by F4 to open the selected file externally — resolved by the caller from
     /// the <c>Editor</c> config key (falls back to <see cref="DefaultEditor"/>, VS Code).
     /// </param>
-    public static string? Pick(string startDirectory, string editorCommand = DefaultEditor)
+    /// <param name="folderCommand">
+    /// Optional command template from the <c>FolderCommand</c> config key (e.g.
+    /// <c>wt -d "$currentFolder"</c>): when set, the browser shows it resolved against the
+    /// current folder and F5 runs it. <c>null</c>/empty hides F5.
+    /// </param>
+    public static string? Pick(string startDirectory, string editorCommand = DefaultEditor, string? folderCommand = null)
     {
         if (Console.IsInputRedirected)
         {
@@ -58,7 +68,7 @@ public sealed class FileBrowser
 
         // Drawn over the conversation, which comes back untouched when the picker closes.
         using var overlay = FullScreenConsole.Overlay();
-        return new FileBrowser(startDirectory, editorCommand).Run();
+        return new FileBrowser(startDirectory, editorCommand, folderCommand).Run();
     }
 
     // ── Main loop ────────────────────────────────────────────────────────────
@@ -95,6 +105,7 @@ public sealed class FileBrowser
                         case ConsoleKey.F2: action = Action.Rename;       innerDone = true; break;
                         case ConsoleKey.F3: action = Action.View;         innerDone = true; break;
                         case ConsoleKey.F4: action = Action.OpenExternal; innerDone = true; break;
+                        case ConsoleKey.F5: action = Action.FolderCommand; innerDone = true; break;
                         case ConsoleKey.F7: action = Action.MkDir;        innerDone = true; break;
 
                         case ConsoleKey.F8:
@@ -126,13 +137,14 @@ public sealed class FileBrowser
                 case Action.Rename:       RenameSelected(); break;
                 case Action.View:         ViewSelected(); break;
                 case Action.OpenExternal: OpenExternal(); break;
+                case Action.FolderCommand: RunFolderCommand(); break;
                 case Action.MkDir:        MakeDirectory(); break;
                 case Action.Delete:       DeleteSelected(); break;
             }
         }
     }
 
-    private enum Action { None, Quit, Help, Rename, View, OpenExternal, MkDir, Delete }
+    private enum Action { None, Quit, Help, Rename, View, OpenExternal, FolderCommand, MkDir, Delete }
 
     // ── Navigation ───────────────────────────────────────────────────────────
 
@@ -305,7 +317,48 @@ public sealed class FileBrowser
         }
     }
 
-    private static void ShowHelp()
+    /// <summary>
+    /// The <c>FolderCommand</c> template with <see cref="CurrentFolderPlaceholder"/> replaced by
+    /// <paramref name="folder"/> — quoting is up to the template (<c>"$currentFolder"</c>).
+    /// </summary>
+    public static string ResolveFolderCommand(string template, string folder)
+        => template.Replace(CurrentFolderPlaceholder, folder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Runs the configured <c>FolderCommand</c> on the current folder through the shell
+    /// (<c>cmd /c</c> on Windows, <c>/bin/sh -c</c> elsewhere), in the current folder, without
+    /// a console window of its own. Fire-and-forget, like <see cref="OpenExternal"/>.
+    /// </summary>
+    private void RunFolderCommand()
+    {
+        if (_folderCommand is null)
+        {
+            _message = "[yellow]No FolderCommand configured — set \"FolderCommand\" in appsettings.json " +
+                       "(e.g. \"wt -d \\\"$currentFolder\\\"\").[/]";
+            return;
+        }
+
+        var command = ResolveFolderCommand(_folderCommand, _path);
+        try
+        {
+            // cmd gets the raw string: ArgumentList would escape the template's quotes as \",
+            // which cmd doesn't understand.
+            var psi = OperatingSystem.IsWindows()
+                ? new ProcessStartInfo("cmd.exe", "/c " + command)
+                : new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", command } };
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = _path;
+            Process.Start(psi);
+            _message = $"[green]Launched: {Markup.Escape(command)}[/]";
+        }
+        catch (Exception ex)
+        {
+            _message = $"[red]Could not run '{Markup.Escape(command)}': {Markup.Escape(ex.Message)}[/]";
+        }
+    }
+
+    private void ShowHelp()
     {
         var table = new Table()
             .RoundedBorder()
@@ -320,6 +373,9 @@ public sealed class FileBrowser
         table.AddRow("[green]F9[/]",         "Use the current folder as RalfAI target");
         table.AddRow("[cyan]F3[/]",          "View file (scrollable, read-only)");
         table.AddRow("[cyan]F4[/]",          "Open file in external editor (Editor config, default VS Code)");
+        table.AddRow("[cyan]F5[/]",          _folderCommand is null
+            ? "[dim]Run FolderCommand on the current folder (not configured)[/]"
+            : $"Run [bold]{Markup.Escape(ResolveFolderCommand(_folderCommand, _path))}[/]");
         table.AddRow("[cyan]F2[/]",          "Rename");
         table.AddRow("[cyan]F7[/]",          "Create new folder");
         table.AddRow("[red]F8 / Del[/]",     "Delete (asks for confirmation)");
@@ -338,16 +394,22 @@ public sealed class FileBrowser
     private IRenderable RenderAll()
     {
         var windowHeight = Console.IsOutputRedirected ? 24 : Console.WindowHeight;
-        var listHeight = Math.Max(5, windowHeight - 6);
+        var listHeight = Math.Max(5, windowHeight - (_folderCommand is null ? 6 : 7));
 
         var panel = RenderPanel(listHeight);
 
         var hint = _message
             ?? "[dim]↑↓ move · PgUp/PgDn page · Enter open · ⌫ up · F9 use folder · " +
                "F2 rename · F7 mkdir · F8/Del delete · F3 view · F4 open external · " +
+               (_folderCommand is null ? "" : "F5 run command · ") +
                "F1 help · F10/Esc cancel[/]";
 
-        return new Rows(panel, new Markup(hint));
+        if (_folderCommand is null)
+            return new Rows(panel, new Markup(hint));
+
+        // The resolved command stays visible so it can also be copied and run by hand.
+        var command = new Markup($"[dim]F5 ›[/] [yellow]{Markup.Escape(ResolveFolderCommand(_folderCommand, _path))}[/]");
+        return new Rows(panel, command, new Markup(hint));
     }
 
     private IRenderable RenderPanel(int listHeight)

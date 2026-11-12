@@ -2,8 +2,7 @@ using System.Net;
 using System.Text;
 using RalfAI.ImageGeneration;
 using RalfAI.Plugins;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Xunit;
 
 namespace RalfAI.Tests;
@@ -21,19 +20,14 @@ public sealed class ImageGenerationTests : IDisposable
     {
         var path = Path.Combine(_root, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var image = new Image<Rgba32>(side, side, new Rgba32(10, 20, 30));
-        if (name.EndsWith(".webp")) image.SaveAsWebp(path);
-        else if (name.EndsWith(".jpg")) image.SaveAsJpeg(path);
-        else image.SaveAsPng(path);
+        TestImages.SaveSolid(path, side, side, new SKColor(10, 20, 30));
     }
 
     /// <summary>A Foundry-style REST service whose requests are recorded and answered with a 4x4 PNG.</summary>
     private ImageGenerationPlugin Plugin()
     {
-        using var result = new Image<Rgba32>(4, 4);
-        using var png = new MemoryStream();
-        result.SaveAsPng(png);
-        var answer = $$"""{ "data": [ { "b64_json": "{{Convert.ToBase64String(png.ToArray())}}" } ] }""";
+        using var result = TestImages.Solid(4, 4);
+        var answer = $$"""{ "data": [ { "b64_json": "{{Convert.ToBase64String(TestImages.PngBytes(result))}}" } ] }""";
 
         var http = new HttpClient(new Recorder(async request =>
         {
@@ -93,10 +87,10 @@ public sealed class ImageGenerationTests : IDisposable
     public void ATransparentBackgroundReachesTheModelsAsWhiteNotBlack()
     {
         var path = Path.Combine(_root, "drawing.png");
-        using (var drawing = new Image<Rgba32>(10, 10, new Rgba32(0, 0, 0, 0)))       // transparent, like marco1.png
+        using (var drawing = TestImages.Solid(10, 10))                                 // transparent, like marco1.png
         {
-            drawing[5, 5] = new Rgba32(0, 0, 0, 255);                                   // one black ink dot
-            drawing.SaveAsPng(path);
+            drawing.SetPixel(5, 5, SKColors.Black);                                      // one black ink dot
+            TestImages.Save(drawing, path);
         }
 
         var (references, _) = Plugin().LoadReferences(["drawing.png"]);
@@ -104,10 +98,11 @@ public sealed class ImageGenerationTests : IDisposable
 
         foreach (var content in new[] { references[0].Content, viewed!.Content })
         {
-            using var image = Image.Load<Rgba32>(content.ToArray());
-            Assert.Equal(new Rgba32(255, 255, 255, 255), image[0, 0]);
-            Assert.Equal(new Rgba32(0, 0, 0, 255), image[5, 5]);
-            Assert.Equal(PixelAlphaRepresentation.None, Image.Identify(content.ToArray()).PixelType.AlphaRepresentation ?? PixelAlphaRepresentation.None);
+            using var image = Raster.Decode(content.ToArray());
+            Assert.Equal(SKColors.White, image.GetPixel(0, 0));
+            Assert.Equal(SKColors.Black, image.GetPixel(5, 5));
+            using var codec = SKCodec.Create(SKData.CreateCopy(content.ToArray()));
+            Assert.Equal(SKAlphaType.Opaque, codec.Info.AlphaType);   // written as RGB, no alpha channel
         }
     }
 
@@ -116,7 +111,7 @@ public sealed class ImageGenerationTests : IDisposable
     {
         MakeImage("big.png", 3000);
         var (references, _) = Plugin().LoadReferences(["big.png"]);
-        using var image = Image.Load(references[0].Content.ToArray());
+        using var image = Raster.Decode(references[0].Content.ToArray());
         Assert.Equal(2048, image.Width);
     }
 

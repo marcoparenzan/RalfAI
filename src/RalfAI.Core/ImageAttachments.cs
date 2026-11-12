@@ -1,9 +1,5 @@
 using System.Text.RegularExpressions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace RalfAI;
 
@@ -80,46 +76,40 @@ public static partial class ImageAttachments
 
             var mediaType = MediaTypes[System.IO.Path.GetExtension(fullPath)];
             var bytes = File.ReadAllBytes(fullPath);
-            var size = Image.Identify(bytes) ?? throw new InvalidDataException("not a readable image");
+            var size = Raster.Identify(bytes) ?? throw new InvalidDataException("not a readable image");
             var (width, height, resized) = (size.Width, size.Height, false);
 
             // Large images cost many tokens for no gain: shrink to at most maxSide px (WebP/GIF are re-encoded as PNG).
             var tooBig = Math.Max(width, height) > maxSide;
             // Models see transparent pixels as black: a drawing on a transparent background became "on a black background"
             // when described, and the image generator kept the black. Put it on white, as image viewers show it.
-            using var source = mediaType == "image/jpeg" ? null : Image.Load<Rgba32>(bytes);   // JPEG has no transparency
-            var transparent = source is not null && HasTransparency(source);
+            using var source = mediaType == "image/jpeg" ? null : Raster.Decode(bytes);   // JPEG has no transparency
+            var transparent = source is not null && Raster.HasTransparency(source);
             if (tooBig || transparent)
             {
-                using var loaded = source is null ? Image.Load(bytes) : null;
-                var image = (Image?)source ?? loaded!;
-                if (tooBig) image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(maxSide, maxSide) }));
-                if (transparent) image.Mutate(x => x.BackgroundColor(Color.White));
-                if (mediaType is not "image/jpeg") mediaType = "image/png";
-                using var output = new MemoryStream();
-                if (mediaType == "image/png") image.Save(output, new PngEncoder { ColorType = PngColorType.Rgb });
-                else image.Save(output, new JpegEncoder { Quality = 90 });
-                bytes = output.ToArray();
-                (width, height, resized) = (image.Width, image.Height, tooBig);
+                using var loaded = source is null ? Raster.Decode(bytes) : null;
+                var image = source ?? loaded!;
+                SKBitmap? scaled = null, flattened = null;
+                try
+                {
+                    if (tooBig)
+                    {
+                        var (w, h) = Raster.FitSize(image.Width, image.Height, maxSide, maxSide, keepAspectRatio: true);
+                        image = scaled = Raster.Resize(image, w, h);
+                    }
+                    if (transparent) image = flattened = Raster.Flatten(image);
+                    if (mediaType is not "image/jpeg") mediaType = "image/png";
+                    bytes = Raster.Encode(image, mediaType == "image/png" ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg);
+                    (width, height, resized) = (image.Width, image.Height, tooBig);
+                }
+                finally { scaled?.Dispose(); flattened?.Dispose(); }
             }
 
             return (new ImageAttachment(fullPath, System.IO.Path.GetFileName(fullPath), mediaType, BinaryData.FromBytes(bytes), width, height, resized), null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or UnknownImageFormatException or ImageFormatException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return (null, ex.Message);
         }
-    }
-
-    private static bool HasTransparency(Image<Rgba32> image)
-    {
-        var found = false;
-        image.ProcessPixelRows(rows =>
-        {
-            for (var y = 0; y < rows.Height && !found; y++)
-                foreach (var pixel in rows.GetRowSpan(y))
-                    if (pixel.A < 255) { found = true; break; }
-        });
-        return found;
     }
 }

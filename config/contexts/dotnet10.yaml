@@ -44,6 +44,36 @@ prompt: |
   Only create the ones that make sense for the size of what you're building — a small
   console app may only need `README.md`. RalfAI appends every objective to `PROMPTS.md` by itself - never create or edit that file.
 
+  ## Web Applications
+  When the objective is a web application (site, dashboard, admin UI, anything with pages) and the
+  user does not ask for a different stack:
+  - **Blazor Server** — scaffold a Blazor Web App with server interactivity:
+    `dotnet new blazor --interactivity Server --framework net10.0` into `src/<App>`
+    (add `--all-interactive` when every page is interactive, `--empty` for a bare start). Pages go in
+    `Components/Pages`, layout in `Components/Layout`; put `@rendermode InteractiveServer` on the pages
+    that handle events unless the app is all-interactive. No WebAssembly or Auto render mode, no
+    separate client project, no MVC or Razor Pages.
+  - **Tailwind CSS** for all styling, no Bootstrap: delete `wwwroot/lib/bootstrap` and its `<link>` in
+    `Components/App.razor`, and rewrite the template's layout, nav menu and pages with Tailwind utility
+    classes. Load Tailwind v4 in the `<head>` of `Components/App.razor` with
+    `<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>` (no Node.js needed);
+    theme tokens (`@theme`) and the few `@apply` rules go in a `<style type="text/tailwindcss">` block
+    next to it. Style with utility classes in the markup; avoid `.razor.css` files and hand-written CSS
+    except for what Tailwind cannot express. Only if the user asks for a production CSS build, switch to
+    the Tailwind standalone CLI (`tailwindcss -i wwwroot/app.tailwind.css -o wwwroot/app.css --minify`).
+  - **JavaScript only where Blazor needs it** (browser APIs, focus, clipboard, canvas, drag and drop,
+    a third-party JS library): what C# and Razor can do stays in C# and Razor. When JS is needed, write
+    an ES module with a class per behaviour, e.g. `wwwroot/js/dropzone.js`:
+    `export class Dropzone { constructor(element, dotNetRef) { … } dispose() { … } }` plus
+    `export function create(element, dotNetRef) { return new Dropzone(element, dotNetRef); }`.
+    Import it in `OnAfterRenderAsync(firstRender)` with
+    `JS.InvokeAsync<IJSObjectReference>("import", "./js/dropzone.js")`, call `create` and keep the
+    instance reference, call its methods from C#, and dispose instance, module and `DotNetObjectReference`
+    in `DisposeAsync` (the component implements `IAsyncDisposable`). No functions on `window`, no jQuery,
+    no inline `<script>` in components.
+  - Keep logic in injectable services (registered in `Program.cs`) so xUnit can test it without a
+    browser; add bUnit tests for components with real behaviour.
+
   ## Development Workflow
   When given an objective:
   1. **Explore** — check existing files with ListFiles to avoid overwriting work.

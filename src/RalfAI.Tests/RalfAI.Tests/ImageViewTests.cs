@@ -1,7 +1,6 @@
 using Microsoft.Extensions.AI;
 using RalfAI.Plugins;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Xunit;
 using static RalfAI.Tests.ScriptedChatClient;
 
@@ -19,8 +18,7 @@ public sealed class ImageViewTests : IDisposable
     {
         var path = Path.Combine(_root, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var image = new Image<Rgba32>(width, height, new Rgba32(200, 30, 30));
-        if (name.EndsWith(".webp")) image.SaveAsWebp(path); else image.SaveAsPng(path);
+        TestImages.SaveSolid(path, width, height, new SKColor(200, 30, 30));
     }
 
     private static ChatMessage ToolResult(string id, string text) => new(ChatRole.Tool, [new FunctionResultContent(id, text)]);
@@ -102,7 +100,7 @@ public sealed class ImageViewTests : IDisposable
     public void AMarkerCannotReachOutsideTheProject()
     {
         var outside = Path.Combine(Path.GetTempPath(), $"ralf-outside-{Guid.NewGuid():N}.png");
-        using (var image = new Image<Rgba32>(4, 4)) image.SaveAsPng(outside);
+        TestImages.SaveSolid(outside, 4, 4);
         try
         {
             var client = new ImageViewingChatClient(new NoClient(), _root);
@@ -134,7 +132,7 @@ public sealed class EngineImageViewTests
             ? [ToolCalls(("Image_View", new() { ["relativePaths"] = new[] { "shot.png" } }))]
             : [Text("vedo un quadrato rosso")]);
         using var h = await EngineHarness.CreateAsync(client);
-        using (var image = new Image<Rgba32>(16, 16, new Rgba32(255, 0, 0))) image.SaveAsPng(h.PathOf("shot.png"));
+        TestImages.SaveSolid(h.PathOf("shot.png"), 16, 16, SKColors.Red);
 
         var result = await h.Engine.SendAsync("che cosa c'è in shot.png?");
 

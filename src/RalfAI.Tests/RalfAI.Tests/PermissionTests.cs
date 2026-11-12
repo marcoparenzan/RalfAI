@@ -184,6 +184,31 @@ public sealed class EnginePermissionTests
     }
 
     [Fact]
+    public async Task AllowRestOfTurnAsksOnceThenRunsTheRestAndAsksAgainOnTheNextRequest()
+    {
+        var recorder = new Recorder();
+        var asked = new List<string>();
+        var client = Of(call => call.Index switch
+        {
+            0 => [ToolCalls(("DotNet_RunCommand", Cmd("run a")), ("DotNet_RunCommand", Cmd("run b")))],
+            1 => [ToolCalls(("DotNet_RunCommand", Cmd("run c")))],
+            2 => [Text("fatto")],
+            3 => [ToolCalls(("DotNet_RunCommand", Cmd("run d")))],
+            _ => [Text("fine")],
+        });
+        using var h = await EngineHarness.CreateAsync(client, context: new StubContext(recorder.Tool));
+        h.Engine.Permission = (request, _) => { asked.Add(request.Command); return Task.FromResult(PermissionAnswer.AllowRestOfTurn); };
+
+        await h.Engine.SendAsync("prima richiesta");
+        await h.Engine.SendAsync("seconda richiesta");
+
+        // Request 1: one question (whichever of a/b came first), then a, b and c all run. Request 2: asked again.
+        Assert.Equal(2, asked.Count);
+        Assert.Equal("dotnet run d", asked[1]);
+        Assert.Equal(["run a", "run b", "run c", "run d"], recorder.Ran.Order().ToArray());
+    }
+
+    [Fact]
     public async Task AllowOnceRunsItButAsksAgainNextTime()
     {
         var recorder = new Recorder();

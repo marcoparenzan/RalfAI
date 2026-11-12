@@ -1,10 +1,25 @@
 # Built NuGet packages (ops/install-tool.ps1 regenerates them)
 src/nupkg/
 
+# Portal private configuration and user data
+ops/portal/config.json
+ops/portal/portal.users.json
+ops/portal/contexts/
+ops/portal/data/
+ops/portal/logs/
+ops/portal/keys/
+
 # Build output
 bin/
 obj/
 
 # RalfAI state kept inside a project folder that is local to one machine
 .ralfai/undo/
+.ralfai/agents/
 .ralfai/history.jsonl
+
+# Editor and tooling state that is local to one machine
+src/.vs/
+.ralfai/nupkg/
+.ralfai/verify-tools-*/
+.ralfai/session.jsonl

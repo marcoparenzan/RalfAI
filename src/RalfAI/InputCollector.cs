@@ -115,24 +115,27 @@ public sealed class InputCollector(SpeechService? speech = null, Func<string>? t
         => path.Any(char.IsWhiteSpace) ? $"@\"{path}\"" : "@" + path;
 
     /// <summary>
-    /// If the clipboard holds an image (or copied image files), inserts one @mention per image;
-    /// they are attached to the message when it is sent. Returns false when there is none.
+    /// If the clipboard holds an image or copied files, inserts one @mention per file: images are
+    /// attached to the message when it is sent, other files are there for the agent to read.
+    /// Returns false when there is none.
     /// </summary>
-    private bool PasteImages(PromptBuffer buffer)
+    private bool PasteAttachments(PromptBuffer buffer)
     {
         var folder = targetFolder?.Invoke();
         if (folder is null) return false;
 
-        var images = ClipboardReader.TryReadImages(folder);
-        if (images.Count == 0) return false;
+        var files = ClipboardReader.TryReadAttachments(folder);
+        if (files.Count == 0) return false;
 
-        foreach (var image in images)
-        {
-            var relative = Path.GetRelativePath(folder, image);
-            var shown = relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? image : relative;
-            buffer.Insert(FormatMention(shown.Replace('\\', '/')) + " ");
-        }
-        _hintOverride = $"[dim]📎 {images.Count} image{(images.Count == 1 ? "" : "s")} from the clipboard will be attached.[/]";
+        foreach (var file in files)
+            buffer.Insert(FormatMention(Path.GetRelativePath(folder, file).Replace('\\', '/')) + " ");
+
+        var images = files.Count(ImageAttachments.IsImagePath);
+        var others = files.Count - images;
+        var parts = new List<string>();
+        if (images > 0) parts.Add($"{images} image{(images == 1 ? "" : "s")} will be attached");
+        if (others > 0) parts.Add($"{others} file{(others == 1 ? "" : "s")} mentioned for the agent to read");
+        _hintOverride = $"[dim]📎 From the clipboard: {string.Join(", ", parts)}.[/]";
         return true;
     }
 
@@ -211,12 +214,21 @@ public sealed class InputCollector(SpeechService? speech = null, Func<string>? t
                 if ((ctrl && key.Key == ConsoleKey.V) || (shift && key.Key == ConsoleKey.Insert))
                 {
                     var pasted = ClipboardReader.ReadText();
-                    if (string.IsNullOrWhiteSpace(pasted) && PasteImages(buffer)) return;
+                    if (string.IsNullOrWhiteSpace(pasted) && PasteAttachments(buffer)) return;
 
                     if (pasted is null)
                         _hintOverride = "[yellow]Clipboard unavailable; use the terminal paste command.[/]";
                     else
                         buffer.Insert(CollapsePaste(pasted));
+                    return;
+                }
+
+                // Alt+V: attachments only. Windows Terminal keeps Ctrl+V/Shift+Ins for its own paste and,
+                // with just an image on the clipboard, sends the app nothing — Alt+V always gets through.
+                if (key.Modifiers.HasFlag(ConsoleModifiers.Alt) && key.Key == ConsoleKey.V)
+                {
+                    if (!PasteAttachments(buffer))
+                        _hintOverride = "[yellow]No image or copied files on the clipboard.[/]";
                     return;
                 }
 
@@ -440,7 +452,7 @@ public sealed class InputCollector(SpeechService? speech = null, Func<string>? t
         table.AddRow("[green]↑ / ↓[/]", "On an empty prompt: recall previous prompts (↓ goes back to the draft)");
         table.AddRow("[green]/[/]", "Command menu: type / then ↑/↓, Tab to complete, Enter to run");
         table.AddRow("[green]Ctrl+A/E · U/K · W[/]", "Line start/end · delete to line start/end · delete previous word");
-        table.AddRow("[green]Images[/]", "Ctrl+V with an image on the clipboard, or @picture.png, attaches it to the message");
+        table.AddRow("[green]Attachments[/]", "Alt+V (or Ctrl+V) with an image or copied files on the clipboard mentions them (@…); images, and @picture.png, go with the message");
         table.AddRow("[cyan]/undo[/]", "Revert the files the last turn changed (type / for the command menu)");
         table.AddRow("[green]Ctrl+Z[/]", "Undo the last edit (typing is undone a word at a time)");
         table.AddRow("[green]Ctrl+V[/]", "Paste; long pastes collapse to [[Pasted #n: N lines]] and are sent in full");

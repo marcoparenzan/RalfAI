@@ -1,8 +1,8 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ralf</AssemblyName><RootNamespace>RalfAI</RootNamespace><NoWarn>$(NoWarn);SKEXP0070;SKEXP0001</NoWarn>
-    <PackAsTool>true</PackAsTool><ToolCommandName>ralf</ToolCommandName><PackageId>RalfAI</PackageId><Version>1.18.0</Version>
+    <PackAsTool>true</PackAsTool><ToolCommandName>ralf</ToolCommandName><PackageId>RalfAI</PackageId><Version>1.21.2</Version>
     <Description>RalfAI — an autonomous coding agent CLI for .NET, Markdown, and HTML/CSS/JS projects.</Description>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Spectre.Console" Version="0.57.1" /><PackageReference Include="YamlDotNet" Version="16.3.0" /></ItemGroup>
@@ -13,4 +13,12 @@
     <ProjectReference Include="..\RalfAI.Contexts.DotNet\RalfAI.Contexts.DotNet.csproj" /><ProjectReference Include="..\RalfAI.Contexts.Markdown\RalfAI.Contexts.Markdown.csproj" /><ProjectReference Include="..\RalfAI.Contexts.HtmlApps\RalfAI.Contexts.HtmlApps.csproj" />
   </ItemGroup>
   <ItemGroup><None Update="appsettings.json"><CopyToOutputDirectory>Always</CopyToOutputDirectory></None></ItemGroup>
+  <!-- SkiaSharp ships natives for every platform plus 24 MB debug symbols each (the tool package went from 55 to 212 MB):
+       keep only the platforms the tool is used on, without .pdb. -->
+  <Target Name="TrimSkiaSharpNatives" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <SkiaDrop Include="@(ResolvedFileToPublish)" Condition="$([System.String]::new('%(ResolvedFileToPublish.RelativePath)').Contains('libSkiaSharp')) And ('%(ResolvedFileToPublish.Extension)' == '.pdb' Or !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', 'runtimes[/\\](win-x64|win-arm64|linux-x64|linux-arm64|osx)[/\\]')))" />
+      <ResolvedFileToPublish Remove="@(SkiaDrop)" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -1,6 +1,6 @@
 # Roadmap
 
-Stato delle iniziative macro per RalfAI. Aggiornata al 2026-07-27.
+Stato delle iniziative macro per RalfAI. Aggiornata al 2026-11-10.
 
 ## ✅ Fatto
 
@@ -67,6 +67,13 @@ un consumer sottile di `AgentEngine`. Il log di sessione vive in `<target>/.ralf
 oppure `openai`/`anthropic`), ciascuno tramite l'SDK ufficiale di quel provider. Dettagli in
 [README.md](README.md#choosing-a-provider) e [ARCHITECTURE.md](ARCHITECTURE.md).
 
+### Client Decision (Microsoft-Decision-1) in `RalfAI.Abstractions`/`RalfAI.Providers`
+`IDecisionClient` (Abstractions 1.0.1) e `FoundryDecisionClient` (Providers 1.0.5) chiamano un modello
+di decisione su Azure AI Foundry: non genera testo, risponde a domande tipizzate (`choice`, `noul`,
+`score`) con l'opzione scelta e le probabilità. Stessa config del chat client, in più la chiave
+opzionale `AzureAIFoundry:DecisionModelId`. Usato da CyberQuest come parser dei comandi in
+linguaggio naturale. Dettagli in [USAGE.md](USAGE.md#client-decision-decisionclient) e [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ### Documentazione sempre in radice (niente `docs/`)
 I prompt di sistema di `dotnet`, `html` e `markdown` non mettono più la documentazione dentro
 una sottocartella `docs/`: `README.md`/`USAGE.md`/`ARCHITECTURE.md`/`ROADMAP.md` vivono sempre
@@ -84,7 +91,7 @@ log interno di sessione (`.ralfai/session.md`, motore, non deliverable). Applica
 questo stesso repo — vedi [PROMPTS.md](PROMPTS.md). Dettagli in [USAGE.md](USAGE.md).
 
 ### Manipolazione immagini JPG/PNG (`Image.*`)
-Nuovo `ImagePlugin` (`RalfAI.Core`, `SixLabors.ImageSharp`) con `GetInfo`, `Resize`, `Crop`,
+Nuovo `ImagePlugin` (`RalfAI.Core`, oggi su `SkiaSharp`, vedi sotto) con `GetInfo`, `Resize`, `Crop`,
 `Rotate`, `Flip`, `Grayscale`, `ConvertFormat` — registrati come tool engine-level, sempre
 disponibili in ogni context, nessuna configurazione richiesta. Dettagli in
 [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -105,6 +112,41 @@ selezionato in un editor esterno con `F4`, via `Process.Start(UseShellExecute: t
 `FileBrowser` resta senza dipendenza da `IConfiguration`: la risoluzione del comando avviene
 nei chiamanti (`Program.cs`, `RalfAIApp.SwitchFolder`). Dettagli in
 [ARCHITECTURE.md](ARCHITECTURE.md) e [USAGE.md](USAGE.md#file-browser).
+
+### Sub-agenti in parallelo con copia di lavoro separata (2026-11-01)
+Nata da un porting (sqlglot) in cui servivano parser e generatore in parallelo. `Agent.Run` lancia più sub-agenti insieme, ognuno su
+**una copia sua del progetto** (`.ralfai/agents/<id>/work`), con **contratti condivisi in sola lettura** (`readOnly`), **un obiettivo con
+verifica** (`acceptance`, obbligatorio), **tetti di tempo e di chiamate** e **risultati persistenti** (`result.json`/`result.md`) anche se
+l'agente fallisce o scade, così uno bloccato non ferma gli altri. Il **coordinatore** è l'agente principale: `Agent.Apply` porta le
+modifiche nel progetto file per file (conflitti e contratti rifiutati, `/undo` vale), poi lui fa girare build e test complessivi.
+Configurazione sotto `SubAgents`. Dettagli in [USAGE.md](USAGE.md#sub-agenti-agent) e [ARCHITECTURE.md](ARCHITECTURE.md).
+Provato con 39 test nuovi (copia di lavoro, plugin con un runner finto, e il motore vero con un modello finto); **non provato con un
+modello vero né su un progetto grande**: i valori predefiniti (3 insieme, 15 minuti, 60 chiamate) sono ipotesi da regolare.
+
+### Libreria immagini: da ImageSharp a SkiaSharp (vulnerabilità)
+`SixLabors.ImageSharp` 3.1.11 aveva 6 advisory (4 alti, 2 medi: TIFF, `HistogramEqualization`, profili ICC), corretti solo
+nella 3.2.0, che però richiede una licenza Six Labors per i build non Debug (il pack falliva con "Please obtain a
+license"). Sostituita con `SkiaSharp` 4.154 (+ `SkiaSharp.NativeAssets.Linux.NoDependencies`, per Linux). Tutte le
+operazioni passano da un piccolo wrapper interno, `Raster` (`RalfAI.Core`), che non fa uscire i tipi di Skia dall'API:
+decodifica, ridimensionamento, ritaglio, rotazione, specchiatura, grigi, appiattimento su bianco, codifica PNG/JPEG.
+Cambia in modo visibile solo questo: un PNG con trasparenza salvato come JPG (`ConvertFormat`, `Image.GenerateAI`) ora
+esce su fondo bianco invece che nero. Aggiunti i test di `ImagePlugin` (prima non ne aveva) e `dotnet list package
+--vulnerable` non segnala più nulla.
+Pacchetti nel feed locale: `RalfAI.Core` 1.0.8 (dipende da `RalfAI.Abstractions` 1.0.1 e `RalfAI.Providers` 1.0.5) e tool `RalfAI` 1.20.0.
+
+### Incolla immagini con `Alt+V` (Windows Terminal)
+`Ctrl+V` con un'immagine nella clipboard non arrivava a RalfAI in Windows Terminal: il terminale
+intercetta `Ctrl+V`/`Shift+Insert` per il proprio incolla e, senza testo, non manda nulla all'app.
+`Alt+V` passa sempre e incolla solo gli allegati (screenshot salvato in `.ralfai/attachments/` o
+file copiati in Esplora risorse) come menzioni `@`. Dettagli in [USAGE.md](USAGE.md) e
+[IMAGES.md](IMAGES.md).
+
+### Comando sulla cartella corrente dal file browser (`F5`)
+Nuova chiave `FolderCommand` (`RALFAI_FolderCommand` via env): un template con il placeholder
+`$currentFolder`, es. `wt -d "$currentFolder"`. Se configurato, `FileBrowser` mostra sotto
+l'elenco il comando già risolto sulla cartella corrente e `F5` lo lancia via `cmd /c`
+(`/bin/sh -c` altrove), fire-and-forget e senza finestra console. Come per `Editor`, la
+risoluzione della chiave avviene nei chiamanti. Dettagli in [USAGE.md](USAGE.md#file-browser).
 
 ### Help completo e separato per modalità interattiva/pipe
 `F1` (interattivo) elenca ora anche `Ctrl+C` ed `Esc`/`Ctrl+X` (interruzione del turno in corso),
@@ -277,6 +319,35 @@ Provato col modello vero (`gpt-image-2.5-flare`) su un disegno dell'utente: pers
 mostrato che i modelli vedono la trasparenza come nero (descrizione "su fondo nero", immagine generata su nero): le parti
 trasparenti ora diventano bianche per riferimenti, `Image.View` e allegati, e il risultato rifatto è su bianco. 9 test nuovi.
 
+### Allegati dalla clipboard e contesti .NET per il web (2026-10-25)
+`Ctrl+V` nel prompt accettava solo immagini: ora i file copiati in Esplora risorse (o nel file manager su Linux, via
+`text/uri-list`) di qualunque tipo diventano menzioni `@`, fino a 20; quelli fuori dalla cartella target vengono copiati
+in `.ralfai/attachments/` perché l'agente possa raggiungerli (`ClipboardReader.ImportFiles`). `ReadFile` su un file
+binario ora risponde con un errore chiaro invece di caratteri a caso. I contesti `dotnet`, `dotnet10` e `dotnet11`
+(versioni 3, 2, 3) hanno una sezione "Web Applications": Blazor Server se non specificato diversamente, Tailwind CSS v4
+al posto di Bootstrap, JavaScript solo dove serve come moduli ES con classi importati da `IJSRuntime`. 5 test nuovi.
+Manca ancora: far leggere al modello PDF e documenti Office (oggi solo testo e immagini).
+
+### La shell per Ralf: PowerShell, cmd, bash e WSL (2026-11-10)
+Nuovo strumento `Shell.Run` ([ShellPlugin](src/RalfAI.Core/Plugins/ShellPlugin.cs)) per eseguire un comando in `pwsh`, Windows PowerShell,
+`cmd`, `bash` (Git for Windows su Windows) o `wsl`, e `bash`/`pwsh` su Linux e macOS. Cartella di lavoro confinata nel progetto, timeout che
+uccide l'albero dei processi, output limitato (inizio e fine), PowerShell in `-EncodedCommand`, stdin chiuso. Passa da `PermissionPolicy` con
+regole più strette per le shell: ogni comando chiede, "sempre" vale per quel comando esatto, `Allow` non copre i comandi concatenati, `Deny` vede
+ogni pezzo. Configurazione `Shell:*` (`Enabled`, `ScrubEnvironment`, timeout, limite di output). Nel portale web è spenta di default
+(`Portal:Shell:Enabled`), ogni comando si conferma in un riquadro nella chat, i "sempre" restano per conversazione e l'ambiente passato è ripulito
+da chiavi e token. Tre gruppi di test nuovi (plugin con shell vere, politica, motore con client finto; il test su WSL salta senza distribuzioni).
+Risposta «procedi fino alla fine» (`t` nel CLI, pulsante nel portale): niente più domande fino al termine della richiesta, senza scavalcare `Deny`. Documentato in [USAGE.md](USAGE.md#la-shell-shellrun) e [ARCHITECTURE.md](ARCHITECTURE.md#shell). Non provato: WSL con una distribuzione
+vera (qui WSL non ne ha) e Azure App Service.
+
+### Il contesto `markdown` per i corsi (2026-11-12)
+Il contesto `markdown` (versione 2) imponeva tutti i file alla radice e solo Markdown: un corso con una cartella per lezione e gli
+esempi eseguibili restava fuori. Ora la radice resta la regola, con l'eccezione dei corsi: cartella per lezione (`01-nome`), indice,
+roadmap e rapporto di verifica alla radice, esempi come file sorgente separati in `samples`, descrizione e prompt iniziale estesi ai
+file sorgente degli esempi. I documenti già alla radice restano dove sono. Emerso da una sessione su `D:\Ideas\Certificates`, dove
+l'agente non sapeva dov'era la regola. Un file di contesto mai modificato si aggiorna da solo al primo avvio del tool nuovo; uno
+modificato a mano no (vedi USAGE, "Contesti"). Il test sulle impronte (`index.yaml`) passa; il comportamento del modello con il nuovo
+prompt non è stato provato.
+
 ## 📋 Pianificato
 
 ### Prossimi passi, in ordine di priorità
@@ -289,6 +360,9 @@ infine ciò che è grande). Quando un punto è fatto passa sotto "✅ Fatto" con
    permessi, contesti, sorgente), scelta di file e cartelle con un browser, ricerca di cartelle. Da decidere se in
    console (Spectre.Console) o in Studio.
 4. **Studio e kernel Jupyter alla pari della console** - il motore emette già streaming, velocità, allegati, riepilogo delle modifiche e richieste di permesso; manca la parte grafica (oggi in Studio e Jupyter i comandi che chiedono un permesso vengono rifiutati, salvo regole `Permissions:Allow`).
+5. **Strumenti per il lavoro sui progetti** - oggi mancano: spostare/rinominare file dentro il progetto, un `Git.*` con la stessa politica dei
+   permessi (lettura libera, `commit`/`push` che chiedono) e un browser per verificare layout e interazioni (es. Playwright). Emersi
+   parlando di sessioni "operative"; da confermare la priorità. Con `Shell.Run` git e Playwright sono già raggiungibili (con conferma): resta da decidere se servono comunque strumenti dedicati.
 
 ### Interfaccia grafica (Desktop/Web)
 Nessuna UI grafica esiste oggi: solo la console (`RalfAI`, Spectre.Console) è implementata. Un

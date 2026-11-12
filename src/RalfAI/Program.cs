@@ -7,6 +7,25 @@ if (args.Contains("--version", StringComparer.Ordinal) || args.Contains("-v", St
     return 0;
 }
 
+// A single non-interactive request, suitable for notebook cells. No picker or terminal UI.
+if (args.Contains("--prompt-file", StringComparer.Ordinal))
+{
+    using var cancellation = new CancellationTokenSource();
+    ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+    Console.CancelKeyPress += cancel;
+    try
+    {
+        return await BatchRequestRunner.RunAsync(args, (request, ct) =>
+        {
+            var config = RalfAIConfig.Load(request.ConfigPath);
+            RalfAI.Profiles.ContextStore.Configure(config, RalfAIConfig.ExternalPath(request.ConfigPath));
+            var context = ContextRegistry.Create(request.Context, request.Workspace);
+            return AgentEngine.CreateAsync(config, request.Workspace, request.Context ?? ContextRegistry.DefaultName, context, ct);
+        }, Console.Out, Console.Error, cancellation.Token);
+    }
+    finally { Console.CancelKeyPress -= cancel; }
+}
+
 // --config wins over the RALFAI_CONFIG_PATH environment variable (see RalfAIConfig.Load).
 var configFlagIndex = Array.IndexOf(args, "--config");
 var configFlagValue = configFlagIndex >= 0 && configFlagIndex + 1 < args.Length
@@ -80,6 +99,7 @@ await CheckContextSourceAsync(configuration, sourceFlagValue);
 // Before anything is drawn: UTF-8 where the terminal copes, plain-ASCII stand-ins for what the console cannot show.
 TerminalGlyphs.Configure(configuration["Ui:Glyphs"], args.Contains("--ascii", StringComparer.Ordinal));
 var editorCommand = configuration["Editor"] ?? FileBrowser.DefaultEditor;
+var folderCommand = configuration["FolderCommand"];
 
 string targetFolder;
 if (positional.Length == 0)
@@ -93,7 +113,7 @@ if (positional.Length == 0)
     }
     else
     {
-        var picked = FileBrowser.Pick(Directory.GetCurrentDirectory(), editorCommand);
+        var picked = FileBrowser.Pick(Directory.GetCurrentDirectory(), editorCommand, folderCommand);
         if (picked is null) return 1;
         targetFolder = Path.GetFullPath(picked);
     }

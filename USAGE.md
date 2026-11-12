@@ -18,6 +18,24 @@ La testata del prompt riporta sempre `RalfAI v<version>`, context, modello e car
 - `Ctrl+V` o `Shift+Insert`: incolla atomico, senza consumare eventi tastiera;
 - `Enter`: nuova riga; `Ctrl+Enter`: invio; `Esc`: pulizia bozza.
 
+### File browser
+
+`F7` (o `ralf` senza cartella, la prima volta) apre il browser delle cartelle: `F9` usa la cartella
+corrente come target, `F3` mostra un file, `F4` lo apre nell'editor esterno (chiave `Editor`, default
+`code.exe`), `F2`/`F7`/`F8` rinominano, creano cartelle, cancellano; `F1` elenca tutti i tasti.
+
+Con la chiave `FolderCommand` impostata, sotto l'elenco compare il comando già risolto sulla cartella
+corrente (lo puoi anche copiare) e `F5` lo lancia. `$currentFolder` viene sostituito con il percorso
+completo; le virgolette le metti tu nel template:
+
+```json
+"FolderCommand": "wt -d \"$currentFolder\""
+```
+
+Gira via `cmd /c` (`/bin/sh -c` fuori da Windows) nella cartella corrente, senza finestra propria e
+senza attendere la fine: adatto a programmi con interfaccia (`wt`, `code`, `explorer`). Vuoto o
+assente, `F5` non c'è. Override via env: `RALFAI_FolderCommand`.
+
 ### Context .NET 10 e .NET 11
 
 `--context dotnet` genera progetti `net10.0` (C# 14); `--context dotnet11` genera progetti `net11.0`
@@ -114,6 +132,45 @@ finisce in `cost-history.jsonl`, perché il provider non ha ancora comunicato l'
 con il suggerimento di premere `Esc`. Gli avvisi di tipo *warning* (limiti di token al minuto, tetto sui tool) ora si vedono
 sempre, non solo con `--debug`.
 
+### Sub-agenti (`Agent.*`)
+
+Per un lavoro grande che si divide in parti indipendenti (un parser e un generatore, due moduli di un porting) l'agente principale, il
+**coordinatore**, può lanciare dei sub-agenti che lavorano insieme. Il modello decide da solo quando serve; tu puoi anche chiederlo
+("fai fare il parser a un agente e il generatore a un altro"). Non servono per i lavori piccoli.
+
+- **`Agent.Run`** avvia gli agenti in parallelo e aspetta che finiscano. Per ognuno servono un `name`, un `task`, un `acceptance` (come
+  capire che ha finito, controllabile da lui: "`dotnet test --filter Parser` passa e il corpus in `tests/corpus` si legge", non
+  "continua il porting") e, se serve, `readOnly`: i file condivisi che non deve toccare (AST, token, errori, serializzazione).
+- **Una copia del progetto per agente** in `.ralfai/agents/<id>/work` (senza `.git`, `bin`, `obj`, `node_modules`, `target`…). Gli
+  agenti compilano e provano in parallelo senza pestarsi i piedi né toccare il progetto. I file `readOnly` sono in sola lettura
+  nella copia, e se un agente ne aggiunge accanto, `Agent.Apply` li rifiuta.
+- **`Agent.Apply <id>`** porta le modifiche dell'agente nel progetto, file per file. Un file che nel progetto è cambiato dopo la
+  copia è un **conflitto**: non viene toccato e te lo dice (la versione dell'agente resta nella sua copia). Le modifiche passano dal
+  registro, quindi `/undo` le annulla. Se tutto è applicato la copia viene cancellata; altrimenti resta.
+- **`Agent.Results`** elenca gli agenti già eseguiti, anche di sessioni precedenti; **`Agent.Discard <id>`** butta la copia senza applicare.
+- **Il coordinatore integra**: legge i resoconti, applica ciò che accetta e poi fa girare lui la build e tutti i test, perché ogni
+  agente ha provato solo la sua copia.
+- **Un agente bloccato non ferma gli altri.** Ognuno ha un tetto di chiamate ai tool e di tempo; se fallisce, scade o arriva al
+  tetto, il suo resoconto e le modifiche già fatte restano in `result.json` / `result.md` e in `Agent.Results`, e il coordinatore decide se
+  applicarle, rifarle o farle da sé. Esc interrompe tutti.
+
+```json
+"SubAgents": { "Enabled": true, "MaxParallel": 3, "MaxPerTurn": 8, "TimeoutMinutes": 15, "MaxToolCalls": 60, "MaxCopyMegabytes": 500 }
+```
+
+`MaxParallel` agenti girano insieme (gli altri aspettano), `MaxPerTurn` è il numero massimo di agenti in un turno del coordinatore,
+`TimeoutMinutes` e `MaxToolCalls` valgono per ciascun agente, e una copia più grande di `MaxCopyMegabytes` (senza `bin`/`obj`) viene
+rifiutata. `"Enabled": false` toglie gli strumenti.
+
+Un sub-agente ha gli stessi strumenti dell'agente principale (file, `DotNet.*`, immagini) ma radicati nella sua copia, e non ha né voce,
+né generazione di immagini, né sub-agenti suoi. I permessi sono quelli della sessione: se un agente vuole un comando che chiede il permesso
+(`dotnet run`…), la domanda arriva a te, una alla volta, e un "sempre" vale per tutti. I costi di ogni agente finiscono in
+`cost-history.jsonl`. Nel progresso i loro strumenti compaiono come `[nome] FileSystem.WriteFile`.
+
+Limiti onesti: gli agenti non si vedono tra loro, quindi il lavoro va diviso per file (due agenti sullo stesso file producono un
+conflitto in `Apply`, non un'unione); la copia costa disco e tempo su progetti grandi; più agenti vuol dire più chiamate al modello nello stesso minuto
+(limiti di velocità del provider) e più token. Le copie sono grandi: aggiungi `.ralfai/agents/` al `.gitignore`.
+
 ### Annullare le modifiche (`/undo`)
 
 A fine turno, se l'agente ha cambiato dei file, compare un riepilogo:
@@ -160,7 +217,7 @@ Con `"PromptLog": { "File": "" }` si disattiva; un altro nome di file si indica 
 ### Permessi sui comandi
 
 I tool sui file lavorano solo dentro la cartella del progetto e si possono annullare con `/undo`. I tool che lanciano
-processi (`DotNet.*`, `Rust.*`) possono invece eseguire qualunque cosa, quindi passano da una politica:
+processi (`DotNet.*`, `Rust.*`, `Shell.*`) possono invece eseguire qualunque cosa, quindi passano da una politica:
 
 - **Senza chiedere** (il flusso normale): `dotnet build/test/restore/new/add/format/publish/pack…`, `cargo build/check/test/new/add/fmt/clippy/doc…`,
   `rustup show` e le sole richieste di elenco.
@@ -173,12 +230,17 @@ Quando serve un permesso compare, sopra lo spinner:
 ```text
 ⚠ Permission needed - this runs the project's code
     dotnet run --project src/App
-    [y] allow once   [a] always allow dotnet run* this session   [n] deny (Esc too)
+    [y] allow once   [a] always allow dotnet run* this session   [t] allow everything until this request ends   [n] deny (Esc too)
 ```
 
 `y` lo consente una volta, `a` per il resto della sessione (la regola è `dotnet run*`), `n` o `Esc` lo rifiuta; un comando rifiutato
 non viene richiesto di nuovo nella stessa sessione e il modello riceve il motivo, così può scegliere un'altra strada o dirti di
 eseguirlo tu. Mentre la domanda è sul schermo `Esc` non interrompe il turno: i tasti rispondono alla domanda.
+
+**`t` - "procedi fino alla fine".** Smette di chiedere per tutto il resto della richiesta in corso (anche per i sub-agenti) e le domande
+ricominciano alla richiesta successiva. Non scavalca le regole `Deny` né i comandi già rifiutati. Va data con questo tasto (nel portale
+con il pulsante «Consenti tutto fino alla fine della richiesta»): scriverlo nel prompt non cambia i permessi, perché lo stesso testo potrebbe
+stare in un file o in una pagina web che Ralf legge. Per non essere mai interrogato, `"Mode": "allow"` o regole `Allow` nel config.
 
 Configurazione (`Permissions` nel config):
 
@@ -198,6 +260,46 @@ Configurazione (`Permissions` nel config):
   riceve il messaggio. Per questi casi aggiungi i comandi a `Allow` o imposta `"Mode": "allow"`.
 - Limite onesto: `build` e `test` eseguono comunque codice del progetto (target MSBuild, test), e un agente può scrivere un `.csproj` con
   un'azione `Exec`. La politica evita i casi evidenti, non è un sandbox.
+
+### La shell (`Shell.Run`)
+
+Oltre ai tool dedicati (`FileSystem.*`, `DotNet.*`, `Rust.*`) Ralf può eseguire un comando in una shell vera. È in tutti i contesti,
+solo per l'agente principale (i sub-agenti non l'hanno), e ogni comando passa dalla politica dei permessi qui sopra.
+
+| `shell` | Cosa esegue |
+|---|---|
+| `auto` (predefinita) | Windows: PowerShell 7 (`pwsh`) se c'è, altrimenti Windows PowerShell. Linux/macOS: `bash`, altrimenti `pwsh`. |
+| `powershell` | Windows PowerShell 5.1 (solo Windows). |
+| `pwsh` | PowerShell 7. |
+| `cmd` | Prompt dei comandi (solo Windows; un comando su una riga). |
+| `bash` | Su Windows quello di Git for Windows, non lo stub di WSL (che è la shell `wsl`). |
+| `wsl` | La distribuzione WSL predefinita, per comandi Linux (`wsl --cd <cartella> --exec bash -c …`). Serve almeno una distribuzione (`wsl --install`). |
+
+Parametri: `command`; `shell`; `workingDirectory` (relativa alla cartella del progetto, non può uscirne); `timeoutSeconds` (predefinito 120,
+massimo 600: allo scadere si uccide tutto l'albero dei processi). Il risultato riporta shell, cartella, codice di uscita e durata, poi
+stdout e stderr insieme; un output lungo mantiene l'inizio e la fine e dice quanti caratteri ha omesso. Il comando non riceve input (stdin chiuso)
+e per PowerShell il testo viaggia codificato, quindi apici e caratteri speciali non si rompono.
+
+Differenze rispetto ai permessi degli altri tool:
+
+- **Ogni comando chiede**, non c'è un elenco di comandi "innocui": solo `Allow` o `"Mode": "allow"` evitano la domanda.
+- **`a` (sempre) vale per quel solo comando**, identico: un pattern ammetterebbe anche `ls; rm -rf x`.
+- Le regole **`Allow` non coprono i comandi concatenati** (`;` `&` `|` `<` `>`, apice inverso, `$(`, a capo): quelli chiedono sempre.
+- Le regole **`Deny` valgono anche per ogni pezzo** di una concatenazione, e anche con `"Mode": "allow"`.
+- Le regole si scrivono con il nome della shell davanti, in minuscolo: `"Allow": ["pwsh get-childitem*", "bash ls*"]`,
+  `"Deny": ["*remove-item*", "*rm -rf*"]`. Nella domanda un a capo si vede come `⏎`.
+
+```json
+"Shell": { "Enabled": true, "ScrubEnvironment": false, "DefaultTimeoutSeconds": 120, "MaxTimeoutSeconds": 600, "MaxOutputChars": 20000 }
+```
+
+`Enabled: false` toglie lo strumento e la sua riga nel prompt. `ScrubEnvironment: true` toglie dall'ambiente del comando le variabili con
+`KEY`, `SECRET`, `PASSWORD`, `TOKEN`, `CREDENTIAL` o `CONNECTIONSTRING` nel nome (per impostazione predefinita il comando eredita tutto, come in
+un terminale tuo).
+
+Limiti onesti: non è un sandbox. Il comando gira con i tuoi privilegi, parte dalla cartella del progetto ma può uscirne, leggere file e
+variabili (chiavi comprese) e usare la rete; la conferma e la regola `Deny` sono le difese. Senza nessuno a cui chiedere (input da pipe, Jupyter)
+un comando che richiede il permesso è rifiutato. Nel portale web è spenta di default (vedi `src/RalfAI.PortalApp/README.md`).
 
 ### Contesto: compattazione dei risultati vecchi
 
@@ -363,6 +465,30 @@ Richiede Windows, .NET 10 Runtime e WebView2. Offre file tree (esclude `.git`, `
 Monaco Editor con syntax highlighting, salvataggio con `Ctrl+S` e preview Markdown live tramite
 Markdig. Monaco è caricato da CDN e richiede connettività al primo avvio.
 
+## Client Decision (`IDecisionClient`)
+
+Per classificare, instradare o dare un punteggio senza generare testo (modello `Microsoft-Decision-1` su
+Foundry). Config (stesso file di Ralf, gruppo `AzureAIFoundry`): `Endpoint`, `ApiKey` e, opzionale,
+`DecisionModelId` = nome del **deployment** (default `Decision-1`).
+
+```csharp
+using RalfAI.Decisions; using RalfAI.Providers;
+
+IDecisionClient decision = DecisionClientFactory.CreateFromConfigFile(@"D:\Configurations\RalfAI\config.json");
+var r = await decision.DecideAsync(new DecisionRequest("raccatta il computer dal tavolo",
+    new Dictionary<string, DecisionQuestion>
+    {
+        ["verb"] = DecisionQuestion.Choice("Quale azione?", new Dictionary<string, string>
+            { ["take"] = "prendere un oggetto", ["look"] = "guardarsi intorno", ["go"] = "spostarsi" })
+    }));
+Console.WriteLine($"{r["verb"].Choice} ({r["verb"].Confidence:P0})");   // take (99%)
+```
+
+Tipi di domanda: `Choice` (un'opzione + probabilità di ciascuna), `Noul` (probabilità sì/no), `Score` (livelli
+ordinati, punteggio pesato). Più domande sullo stesso stato stanno in un'unica richiesta. Con la DI:
+`services.AddRalfDecision()` (usa l'`IConfiguration` registrata). Soglie e opzione "non so" vanno scelte da chi
+chiama: il modello non spiega la risposta.
+
 ## Installazione/aggiornamento tool CLI
 
 ```powershell
@@ -394,7 +520,13 @@ prompt: |
 
 **Contesti forniti.** Stanno nel repo in [`config/contexts`](config/contexts), con un `index.yaml` che per ognuno dà
 `version`, `updated` e l'impronta SHA-256 del file (più quelle delle versioni precedenti). Sono: `dotnet` (l'ultima
-versione di .NET, oggi la 10: passerà a 11 quando uscirà), `dotnet10`, `dotnet11`, `rust`, `markdown`, `html`. Gli
+versione di .NET, oggi la 10: passerà a 11 quando uscirà), `dotnet10`, `dotnet11`, `rust`, `markdown`, `html`. Nei tre
+contesti .NET un'applicazione web, se non chiedi altro, è **Blazor Server** (`dotnet new blazor --interactivity Server`)
+con **Tailwind CSS** al posto di Bootstrap (Tailwind v4 caricato con lo script `@tailwindcss/browser`, senza Node.js;
+la build CSS con la CLI standalone solo se la chiedi) e JavaScript solo dove Blazor non basta, come moduli ES con una
+classe per comportamento importati con `IJSRuntime` (niente funzioni su `window`). Il contesto `markdown` (versione 2) tiene i file alla
+radice, con una sola eccezione: un **corso** ha una cartella per lezione (indice, roadmap e rapporto di verifica restano alla radice) e gli
+esempi eseguibili sono file sorgente separati (`.cs`, `.csproj`, `.ps1`…) nella cartella `samples` della lezione. Gli
 stessi file sono inclusi nel tool, quindi ci sono anche offline. Nella cartella dei contesti:
 
 - un contesto che la cartella non ha mai avuto viene **aggiunto**;
@@ -480,8 +612,15 @@ ancora letti, con precedenza più bassa dei YAML.
   spazi: `@"mia foto.png"`) viene allegata al messaggio e vista dal modello. `Ctrl+V` con un'immagine
   nella clipboard (screenshot, "copia immagine" dal browser) la salva in `.ralfai/attachments/` e
   inserisce la menzione; se hai copiato dei file immagine da Esplora risorse, inserisce i loro percorsi.
-  Se la clipboard contiene anche del testo, `Ctrl+V` incolla il testo. Formati: PNG, JPEG, GIF, WebP;
+  In Windows Terminal usa **`Alt+V`**: `Ctrl+V` e `Shift+Insert` li gestisce il terminale, che con
+  solo un'immagine nella clipboard non manda nulla a RalfAI. `Alt+V` prende sempre e solo gli allegati;
+  se la clipboard contiene anche del testo, `Ctrl+V` incolla il testo. Formati: PNG, JPEG, GIF, WebP;
   fino a 8 immagini e 20 MB ciascuna; PNG e JPEG oltre i 2048 px vengono ridotti prima dell'invio. Prima
   della risposta compare una riga `📎 nome · larghezza×altezza · KB`. Serve un modello con visione;
   l'immagine resta nella conversazione della sessione, quindi pesa sui token dei turni successivi.
   Su Linux la lettura dalla clipboard richiede `wl-paste` o `xclip`; su macOS usa `@file`.
+- **Altri file dalla clipboard**: `Alt+V` (o `Ctrl+V`) dopo aver copiato dei file (di qualunque tipo) in Esplora risorse o nel file
+  manager inserisce una menzione `@` per ognuno, fino a 20. I file fuori dalla cartella target vengono copiati in
+  `.ralfai/attachments/` (gli strumenti dell'agente non escono dalla cartella); un file con lo stesso nome ma contenuto
+  diverso prende un nome numerato (`note-1.txt`). Le immagini vengono allegate come sopra; gli altri file l'agente li
+  legge con `ReadFile`, che accetta solo testo: per un file binario (PDF, Word, zip) risponde che non può leggerlo.

@@ -25,6 +25,18 @@ public sealed class FileSystemPluginTests : IDisposable
         return path;
     }
 
+    // ── ReadFile ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ReadRefusesBinaryFilesButReadsUtf16Text()
+    {
+        File.WriteAllBytes(Path.Combine(_root, "spec.pdf"), [0x25, 0x50, 0x44, 0x46, 0x00, 0x01, 0x02]);
+        Assert.Contains("binary file", await _fs.ReadFile("spec.pdf"));
+
+        Put("notes.txt", "ciao", Encoding.Unicode);
+        Assert.Equal("ciao", await _fs.ReadFile("notes.txt"));
+    }
+
     // ── EditFile ─────────────────────────────────────────────────────────────
 
     [Fact]

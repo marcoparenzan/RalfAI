@@ -8,9 +8,9 @@
 
   <PropertyGroup>
     <PackageId>RalfAI.Abstractions</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>Marco Parenzan</Authors>
-    <Description>IAgentContext and the other extension points RalfAI contexts implement, extracted so other hosts (e.g. a notebook kernel) can build their own contexts without depending on RalfAI's CLI/agent machinery.</Description>
+    <Description>IAgentContext, IDecisionClient and the other extension points RalfAI contexts implement, extracted so other hosts (e.g. a notebook kernel) can build their own contexts without depending on RalfAI's CLI/agent machinery.</Description>
   </PropertyGroup>
 
   <ItemGroup>

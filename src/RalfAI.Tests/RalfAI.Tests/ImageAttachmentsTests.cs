@@ -1,5 +1,4 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Xunit;
 
 namespace RalfAI.Tests;
@@ -16,8 +15,7 @@ public sealed class ImageAttachmentsTests : IDisposable
     {
         var path = Path.Combine(_root, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var image = new Image<Rgba32>(width, height);
-        image.SaveAsPng(path);
+        TestImages.SaveSolid(path, width, height);
         return path;
     }
 

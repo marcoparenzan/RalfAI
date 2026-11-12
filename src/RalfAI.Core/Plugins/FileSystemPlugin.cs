@@ -176,6 +176,9 @@ public sealed class FileSystemPlugin(string rootFolder)
         var fullPath = ResolveSafe(relativePath);
         if (!File.Exists(fullPath))
             return Task.FromResult($"ERROR: file not found — {relativePath}");
+        if (LooksBinary(fullPath))
+            return Task.FromResult($"ERROR: {relativePath} is a binary file ({new FileInfo(fullPath).Length / 1024:N0} KB); ReadFile reads text only" +
+                                   (ImageAttachments.IsImagePath(fullPath) ? " - use Image.View to look at an image." : "."));
 
         var text = File.ReadAllText(fullPath);
         if (startLine <= 0 && endLine <= 0)
@@ -354,6 +357,16 @@ public sealed class FileSystemPlugin(string rootFolder)
         using var stream = File.OpenRead(path);
         Span<byte> head = stackalloc byte[3];
         return stream.Read(head) == 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF;
+    }
+
+    /// <summary>A NUL byte in the first 4 KB (PDF, Office, zip, images…); UTF-16 text, which has NULs too, starts with a BOM.</summary>
+    private static bool LooksBinary(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var buffer = new byte[4096];
+        var head = buffer.AsSpan(0, stream.Read(buffer, 0, buffer.Length));
+        if (head.Length >= 2 && ((head[0] == 0xFF && head[1] == 0xFE) || (head[0] == 0xFE && head[1] == 0xFF))) return false;
+        return head.Contains((byte)0);
     }
 
     private static bool IsSearchable(string path)

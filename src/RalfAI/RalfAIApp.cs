@@ -232,7 +232,7 @@ public sealed class RalfAIApp
             _liveStatus?.Status("[yellow]waiting for your permission…[/]");
             AnsiConsole.MarkupLine($"  [yellow]⚠ Permission needed[/] [dim]- this {Markup.Escape(request.Why)}[/]");
             AnsiConsole.MarkupLine($"    [bold]{Markup.Escape(request.Command)}[/]");
-            AnsiConsole.MarkupLine($"    [dim][[y]] allow once   [[a]] always allow {Markup.Escape(request.AlwaysPattern)} this session   [[n]] deny (Esc too)[/]");
+            AnsiConsole.MarkupLine($"    [dim][[y]] allow once   [[a]] always allow {Markup.Escape(request.AlwaysPattern)} this session   [[t]] allow everything until this request ends   [[n]] deny (Esc too)[/]");
 
             // Keys typed while the agent was working must not answer a question they were never about.
             while (Console.KeyAvailable) Console.ReadKey(intercept: true);
@@ -249,6 +249,7 @@ public sealed class RalfAIApp
                         {
                             case 'y': return PermissionAnswer.AllowOnce;
                             case 'a': return PermissionAnswer.AllowAlways;
+                            case 't': return PermissionAnswer.AllowRestOfTurn;
                             case 'n': return PermissionAnswer.Deny;
                         }
                     }
@@ -261,6 +262,7 @@ public sealed class RalfAIApp
             {
                 PermissionAnswer.AllowOnce => "    [green]allowed[/]",
                 PermissionAnswer.AllowAlways => $"    [green]always allowed[/] [dim]({Markup.Escape(request.AlwaysPattern)})[/]",
+                PermissionAnswer.AllowRestOfTurn => "    [green]allowed[/] [dim]- no more questions until this request ends (Deny rules still apply)[/]",
                 _ => "    [red]denied[/]",
             });
             return answer;
@@ -694,7 +696,7 @@ public sealed class RalfAIApp
     private async Task SwitchFolder()
     {
         var editorCommand = _config["Editor"] ?? FileBrowser.DefaultEditor;
-        var picked = FileBrowser.Pick(_session.TargetFolder, editorCommand);
+        var picked = FileBrowser.Pick(_session.TargetFolder, editorCommand, _config["FolderCommand"]);
 
         if (picked is null)
         {

@@ -1,6 +1,7 @@
 ﻿{
   "AgentContext": "markdown",
   "Editor": "code.exe",
+  "FolderCommand": "wt -d \"$currentFolder\"",
   "AIProvider": "foundry",
   "AzureAIFoundry": {
     "Endpoint": "<your-foundry-or-azure-openai-endpoint>", "ApiKey": "<your-api-key>",
@@ -14,5 +15,7 @@
     "foundry": { "<your-deployment-name>": { "InputUsdPerMillionTokens": "", "OutputUsdPerMillionTokens": "" } },
     "anthropic": { "claude-sonnet-4-5": { "InputUsdPerMillionTokens": "", "OutputUsdPerMillionTokens": "" } }
   },
+  "Permissions": { "Mode": "ask", "Allow": [], "Deny": [] },
+  "Shell": { "Enabled": true, "ScrubEnvironment": false },
   "AzureSpeech": { "Region": "<your-speech-region>", "ApiKey": "<your-speech-api-key>", "RecognitionLanguage": "en-US", "VoiceName": "en-US-IsabellaNeural" }
 }

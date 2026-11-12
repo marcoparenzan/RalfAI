@@ -1,8 +1,5 @@
 using System.ComponentModel;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace RalfAI.Plugins;
 
@@ -26,14 +23,15 @@ public sealed class ImagePlugin(string rootFolder)
 
         try
         {
-            using var image = await Image.LoadAsync(fullPath);
-            var bytes = new FileInfo(fullPath).Length;
-            var format = image.Metadata.DecodedImageFormat?.Name ?? "unknown";
-            return $"{image.Width}x{image.Height} px, format: {format}, {bytes} bytes";
+            var bytes = await File.ReadAllBytesAsync(fullPath);
+            var info = Raster.Identify(bytes);
+            return info is var (width, height, format)
+                ? $"{width}x{height} px, format: {format}, {bytes.Length} bytes"
+                : $"ERROR: not a recognizable JPG/PNG image — {relativePath}";
         }
-        catch (UnknownImageFormatException)
+        catch (IOException ex)
         {
-            return $"ERROR: not a recognizable JPG/PNG image — {relativePath}";
+            return $"ERROR: {ex.Message}";
         }
     }
 
@@ -49,11 +47,8 @@ public sealed class ImagePlugin(string rootFolder)
             if (width <= 0 && height <= 0)
                 throw new ArgumentException("At least one of width/height must be greater than 0.");
 
-            image.Mutate(x => x.Resize(new ResizeOptions
-            {
-                Size = new Size(Math.Max(width, 0), Math.Max(height, 0)),
-                Mode = keepAspectRatio ? ResizeMode.Max : ResizeMode.Stretch
-            }));
+            var (w, h) = Raster.FitSize(image.Width, image.Height, Math.Max(width, 0), Math.Max(height, 0), keepAspectRatio);
+            return Raster.Resize(image, w, h);
         });
 
     [Description("Crop a rectangular region out of a JPG/PNG image, writing the result to a new (or the same) file.")]
@@ -66,12 +61,14 @@ public sealed class ImagePlugin(string rootFolder)
         [Description("Height of the crop rectangle, in pixels")] int height)
         => Transform(relativePath, outputPath, image =>
         {
-            var bounds = new Rectangle(0, 0, image.Width, image.Height);
-            var crop = Rectangle.Intersect(bounds, new Rectangle(x, y, width, height));
-            if (crop.Width <= 0 || crop.Height <= 0)
+            var left = Math.Max(x, 0);
+            var top = Math.Max(y, 0);
+            var right = (int)Math.Min((long)x + width, image.Width);
+            var bottom = (int)Math.Min((long)y + height, image.Height);
+            if (right <= left || bottom <= top)
                 throw new ArgumentException($"Crop rectangle ({x},{y},{width}x{height}) falls outside the image ({image.Width}x{image.Height}).");
 
-            image.Mutate(i => i.Crop(crop));
+            return Raster.Crop(image, new SKRectI(left, top, right, bottom));
         });
 
     [Description("Rotate a JPG/PNG image by an arbitrary angle (degrees, clockwise), writing the result to a new (or the same) file.")]
@@ -79,7 +76,7 @@ public sealed class ImagePlugin(string rootFolder)
         [Description("Relative path of the source image")] string relativePath,
         [Description("Relative path for the rotated output (can equal the source)")] string outputPath,
         [Description("Rotation angle in degrees, clockwise (e.g. 90, 180, -45)")] float degrees)
-        => Transform(relativePath, outputPath, image => image.Mutate(x => x.Rotate(degrees)));
+        => Transform(relativePath, outputPath, image => Raster.Rotate(image, degrees));
 
     [Description("Flip a JPG/PNG image horizontally or vertically, writing the result to a new (or the same) file.")]
     public Task<string> Flip(
@@ -87,23 +84,23 @@ public sealed class ImagePlugin(string rootFolder)
         [Description("Relative path for the flipped output (can equal the source)")] string outputPath,
         [Description("true = mirror left-right (horizontal), false = mirror top-bottom (vertical)")] bool horizontal)
         => Transform(relativePath, outputPath,
-            image => image.Mutate(x => x.Flip(horizontal ? FlipMode.Horizontal : FlipMode.Vertical)));
+            image => Raster.Flip(image, horizontal));
 
     [Description("Convert a JPG/PNG image to grayscale, writing the result to a new (or the same) file.")]
     public Task<string> Grayscale(
         [Description("Relative path of the source image")] string relativePath,
         [Description("Relative path for the grayscale output (can equal the source)")] string outputPath)
-        => Transform(relativePath, outputPath, image => image.Mutate(x => x.Grayscale()));
+        => Transform(relativePath, outputPath, Raster.Grayscale);
 
     [Description("Convert a JPG/PNG image to the other format. The target format is inferred from outputPath's extension (.jpg/.jpeg or .png).")]
     public Task<string> ConvertFormat(
         [Description("Relative path of the source image")] string relativePath,
         [Description("Relative path for the converted output, with the target extension (.jpg/.jpeg or .png)")] string outputPath)
-        => Transform(relativePath, outputPath, _ => { });
+        => Transform(relativePath, outputPath, image => image.Copy());
 
     // ── Shared load/mutate/save pipeline ────────────────────────────────────
 
-    private async Task<string> Transform(string relativePath, string outputPath, Action<Image> mutate)
+    private async Task<string> Transform(string relativePath, string outputPath, Func<SKBitmap, SKBitmap> mutate)
     {
         var fullPath = ResolveExisting(relativePath, out var error);
         if (fullPath is null) return error!;
@@ -124,16 +121,17 @@ public sealed class ImagePlugin(string rootFolder)
 
         try
         {
-            using var image = await Image.LoadAsync(fullPath);
-            mutate(image);
+            using var source = Raster.Decode(await File.ReadAllBytesAsync(fullPath));
+            using var image = mutate(source);
+            var encoded = Raster.Encode(image, Raster.FormatFor(outputExtension));
 
             Directory.CreateDirectory(Path.GetDirectoryName(fullOutputPath)!);
             FileChangeNotifier.BeforeChange(rootFolder, fullOutputPath);
-            await image.SaveAsync(fullOutputPath, GetEncoder(outputExtension));
+            await File.WriteAllBytesAsync(fullOutputPath, encoded);
 
             return $"OK — written {outputPath} ({image.Width}x{image.Height} px)";
         }
-        catch (UnknownImageFormatException)
+        catch (InvalidDataException)
         {
             return $"ERROR: not a recognizable JPG/PNG image — {relativePath}";
         }
@@ -142,13 +140,6 @@ public sealed class ImagePlugin(string rootFolder)
             return $"ERROR: {ex.Message}";
         }
     }
-
-    private static SixLabors.ImageSharp.Formats.IImageEncoder GetEncoder(string extension) => extension.ToLowerInvariant() switch
-    {
-        ".jpg" or ".jpeg" => new JpegEncoder(),
-        ".png" => new PngEncoder(),
-        _ => throw new NotSupportedException($"Unsupported image extension: {extension}")
-    };
 
     private string? ResolveExisting(string relativePath, out string? error)
     {

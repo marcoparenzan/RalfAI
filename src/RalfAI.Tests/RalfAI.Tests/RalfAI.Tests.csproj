@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\RalfAI\RalfAI.csproj" />
+    <ProjectReference Include="..\..\RalfAI.NotebookCheck\RalfAI.NotebookCheck\RalfAI.NotebookCheck.csproj" />
   </ItemGroup>
 </Project>

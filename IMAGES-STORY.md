@@ -107,29 +107,30 @@ Le parti trasparenti vengono appoggiate su bianco, come le mostra qualunque visu
 var tooBig = Math.Max(width, height) > maxSide;
 // Models see transparent pixels as black: a drawing on a transparent background became "on a black background"
 // when described, and the image generator kept the black. Put it on white, as image viewers show it.
-using var source = mediaType == "image/jpeg" ? null : Image.Load<Rgba32>(bytes);   // JPEG has no transparency
-var transparent = source is not null && HasTransparency(source);
+using var source = mediaType == "image/jpeg" ? null : Raster.Decode(bytes);   // JPEG has no transparency
+var transparent = source is not null && Raster.HasTransparency(source);
 if (tooBig || transparent)
 {
     ...
-    if (tooBig) image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(maxSide, maxSide) }));
-    if (transparent) image.Mutate(x => x.BackgroundColor(Color.White));
+    if (tooBig) image = scaled = Raster.Resize(image, w, h);        // fit within maxSide x maxSide
+    if (transparent) image = flattened = Raster.Flatten(image);     // on white
     if (mediaType is not "image/jpeg") mediaType = "image/png";
     ...
 }
 ```
 
-Un dettaglio: `Image.Identify` di ImageSharp non dice se un PNG ha davvero trasparenza (per i PNG la risposta è
-`null`). Il test che lo pretendeva è fallito, e per questo `HasTransparency` guarda i pixel:
+Un dettaglio: sapere che un PNG *può* avere trasparenza (il tipo di colore dice solo "ha un canale alfa") non vuol dire
+che l'abbia davvero: un PNG con canale alfa può essere tutto opaco. Per questo `HasTransparency` guarda i pixel:
 
 ```csharp
-image.ProcessPixelRows(rows =>
-{
-    for (var y = 0; y < rows.Height && !found; y++)
-        foreach (var pixel in rows.GetRowSpan(y))
-            if (pixel.A < 255) { found = true; break; }
-});
+var pixels = bitmap.GetPixelSpan();                 // RGBA, un byte per canale
+for (var i = 3; i < pixels.Length; i += 4)
+    if (pixels[i] < 255) return true;
+return false;
 ```
+
+(La libreria di immagini è cambiata dopo questo capitolo: da ImageSharp a SkiaSharp, vedi `ROADMAP.md`. Il comportamento
+è lo stesso; è cambiato il codice sotto `Raster`.)
 
 Il file su disco non viene mai toccato: cambia solo la copia in memoria che parte verso il modello.
 
@@ -345,7 +346,7 @@ il modello sa quali immagini c'erano e cosa ne aveva detto, e le riguarda se ser
 ## Capitolo 8 — Gli strumenti locali, senza AI
 
 Accanto a tutto questo restano gli strumenti di `ImagePlugin`: `GetInfo`, `Resize`, `Crop`, `Rotate` (angolo qualsiasi),
-`Flip`, `Grayscale`, `ConvertFormat`. Lavorano con ImageSharp sui file JPG e PNG del progetto, sono immediati e non
+`Flip`, `Grayscale`, `ConvertFormat`. Lavorano con SkiaSharp sui file JPG e PNG del progetto, sono immediati e non
 costano niente. Anche loro avvisano il registro delle modifiche prima di scrivere, quindi `/undo` vale anche qui.
 
 ---

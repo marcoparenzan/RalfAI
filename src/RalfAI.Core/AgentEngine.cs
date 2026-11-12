@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using RalfAI.Contexts;
 using RalfAI.Plugins;
 using RalfAI.Providers;
+using RalfAI.SubAgents;
 using RalfAI.Voice;
 
 namespace RalfAI;
@@ -101,78 +102,132 @@ public sealed class AgentEngine
         var imageGen = ImageGeneration.ImageGenerationService.FromConfig(config);
         var provider = (config["AIProvider"] ?? "foundry").Trim().ToLowerInvariant();
         var (chatClient, modelId) = chatClientOverride ?? ChatClientFactory.Create(config, contextKey);
-        var image = new ImagePlugin(targetFolder);
-        var tools = new List<AITool>(context.GetTools(targetFolder))
-        {
-            AIFunctionFactory.Create(new AIPlugin(chatClient).Ask, name: "AI_Ask"),
-            AIFunctionFactory.Create(image.GetInfo, name: "Image_GetInfo"),
-            AIFunctionFactory.Create(image.Resize, name: "Image_Resize"),
-            AIFunctionFactory.Create(image.Crop, name: "Image_Crop"),
-            AIFunctionFactory.Create(image.Rotate, name: "Image_Rotate"),
-            AIFunctionFactory.Create(image.Flip, name: "Image_Flip"),
-            AIFunctionFactory.Create(image.Grayscale, name: "Image_Grayscale"),
-            AIFunctionFactory.Create(image.ConvertFormat, name: "Image_ConvertFormat")
-        };
-        // Images:View false for a model that cannot take images.
-        var imageView = !string.Equals(config["Images:View"], "false", StringComparison.OrdinalIgnoreCase);
-        if (imageView) tools.Add(AIFunctionFactory.Create(new ImageViewPlugin(targetFolder).View, name: "Image_View"));
-        if (speech is not null)
-        {
-            var plugin = new SpeechPlugin(speech);
-            tools.Add(AIFunctionFactory.Create(plugin.Speak, name: "Speech_Speak"));
-            tools.Add(AIFunctionFactory.Create(plugin.Listen, name: "Speech_Listen"));
-        }
-        if (imageGen is not null)
-        {
-            var plugin = new ImageGenerationPlugin(imageGen, targetFolder);
-            tools.Add(AIFunctionFactory.Create(plugin.GenerateAI, name: "Image_GenerateAI"));
-        }
-
         var limits = TurnLimits.FromConfig(config);
         var permissions = PermissionPolicy.FromConfig(config);
+        var shellOptions = ShellOptions.FromConfig(config);
+        var subOptions = SubAgentOptions.FromConfig(config);
         Func<PermissionHandler?> permissionHandler = () => null;
+        var permissionAsk = new SemaphoreSlim(1, 1);   // sub-agents run together; the user answers one question at a time
         Action<ToolCallStart>? started = null;
         Action<ToolCallResult>? completed = null;
         // Old tool output is stubbed in what is sent to the model (the session keeps everything) - see ContextCompactor.
         Action<CompactionStats>? compacted = null;
-        // Image.View pictures are attached below the compactor, so they are never counted or stubbed as old images.
-        IChatClient viewingClient = imageView ? new ImageViewingChatClient(chatClient, targetFolder) : chatClient;
-        var agentClient = new CompactingChatClient(viewingClient, CompactionOptions.FromConfig(config), stats => compacted?.Invoke(stats));
-        var agent = agentClient.AsAIAgent(context.BuildSystemPrompt(targetFolder) + UniversalPrompt(speech is not null, imageGen is not null, imageView), "RalfAI", tools: tools)
-            .AsBuilder().Use(async (AIAgent _, FunctionInvocationContext fctx,
-                Func<FunctionInvocationContext, CancellationToken, ValueTask<object?>> next, CancellationToken token) =>
+        Func<UsageDetails?, double, Task>? recordSubAgentCost = null;
+        // Images:View false for a model that cannot take images.
+        var imageView = !string.Equals(config["Images:View"], "false", StringComparison.OrdinalIgnoreCase);
+
+        // The tools rooted at a folder: the project for the main agent, a sub-agent's own copy for a sub-agent,
+        // which gets neither speech nor image generation nor sub-agents of its own.
+        List<AITool> BuildTools(string root, bool child)
+        {
+            var image = new ImagePlugin(root);
+            var list = new List<AITool>(context.GetTools(root))
             {
-                var name = FriendlyToolName(fctx.Function.Name);
-                var callNumber = limits.CountToolCall();
-                if (limits.ToolBudgetIgnored(callNumber)) throw new TurnStoppedException(limits.ToolBudgetIgnoredMessage);
-                if (limits.ToolBudgetExceeded(callNumber))
-                {
-                    if (callNumber == limits.MaxToolCalls + 1)
-                        noticeHandler?.Invoke(new($"Tool call limit reached ({limits.MaxToolCalls} per turn) - asking the model to wrap up.", NoticeLevel.Warning));
-                    return limits.ToolBudgetMessage;
-                }
-                var description = string.IsNullOrWhiteSpace(fctx.Function.Description) ? name : fctx.Function.Description;
-                var args = string.Join(", ", fctx.Arguments.Where(x => x.Value is not null).Select(x => $"{x.Key}={x.Value}"));
+                AIFunctionFactory.Create(new AIPlugin(chatClient).Ask, name: "AI_Ask"),
+                AIFunctionFactory.Create(image.GetInfo, name: "Image_GetInfo"),
+                AIFunctionFactory.Create(image.Resize, name: "Image_Resize"),
+                AIFunctionFactory.Create(image.Crop, name: "Image_Crop"),
+                AIFunctionFactory.Create(image.Rotate, name: "Image_Rotate"),
+                AIFunctionFactory.Create(image.Flip, name: "Image_Flip"),
+                AIFunctionFactory.Create(image.Grayscale, name: "Image_Grayscale"),
+                AIFunctionFactory.Create(image.ConvertFormat, name: "Image_ConvertFormat")
+            };
+            if (imageView) list.Add(AIFunctionFactory.Create(new ImageViewPlugin(root).View, name: "Image_View"));
+            if (child) return list;
 
-                // Commands that can run arbitrary code or install software need a yes first.
-                if (PermissionPolicy.Describe(fctx.Function.Name, fctx.Arguments) is { } command)
-                {
-                    var refusal = await CheckPermissionAsync(permissions, permissionHandler(), fctx.Function.Name, command, token);
-                    if (refusal is not null)
-                    {
-                        logger.LogTool(name, args, "NOT RUN: " + refusal);
-                        return refusal;
-                    }
-                }
+            // A real shell (PowerShell, cmd, bash, WSL): only the main agent, every command goes through the permission policy.
+            if (shellOptions.Enabled) list.Add(new ShellPlugin(root, shellOptions).CreateTool());
+            if (speech is not null)
+            {
+                var plugin = new SpeechPlugin(speech);
+                list.Add(AIFunctionFactory.Create(plugin.Speak, name: "Speech_Speak"));
+                list.Add(AIFunctionFactory.Create(plugin.Listen, name: "Speech_Listen"));
+            }
+            if (imageGen is not null)
+            {
+                var plugin = new ImageGenerationPlugin(imageGen, root);
+                list.Add(AIFunctionFactory.Create(plugin.GenerateAI, name: "Image_GenerateAI"));
+            }
+            return list;
+        }
 
-                var preview = args.Length > 120 ? args[..120] + "…" : args;
-                started?.Invoke(new ToolCallStart(name, description, preview, args));
-                var result = await next(fctx, token);
-                var resultText = result?.ToString() ?? "";
-                completed?.Invoke(new ToolCallResult(name, args, resultText));
-                logger.LogTool(name, args, resultText);
-                return result;
-            }).Build();
+        // Image.View pictures are attached below the compactor, so they are never counted or stubbed as old images.
+        IChatClient ClientFor(string root) => new CompactingChatClient(
+            imageView ? new ImageViewingChatClient(chatClient, root) : chatClient,
+            CompactionOptions.FromConfig(config), stats => compacted?.Invoke(stats));
+
+        // Every tool call of the main agent and of the sub-agents goes through here: limits, permission, progress, log.
+        // A sub-agent has its own call limit (toolLimits) and its calls are shown and logged as "[name] Tool.Name".
+        async ValueTask<object?> InvokeTool(string prefix, TurnLimits toolLimits, FunctionInvocationContext fctx,
+            Func<FunctionInvocationContext, CancellationToken, ValueTask<object?>> next, CancellationToken token)
+        {
+            var name = prefix + FriendlyToolName(fctx.Function.Name);
+            var callNumber = toolLimits.CountToolCall();
+            if (toolLimits.ToolBudgetIgnored(callNumber)) throw new TurnStoppedException(toolLimits.ToolBudgetIgnoredMessage);
+            if (toolLimits.ToolBudgetExceeded(callNumber))
+            {
+                if (callNumber == toolLimits.MaxToolCalls + 1 && prefix.Length == 0)
+                    noticeHandler?.Invoke(new($"Tool call limit reached ({toolLimits.MaxToolCalls} per turn) - asking the model to wrap up.", NoticeLevel.Warning));
+                return toolLimits.ToolBudgetMessage;
+            }
+            var description = string.IsNullOrWhiteSpace(fctx.Function.Description) ? name : fctx.Function.Description;
+            var args = string.Join(", ", fctx.Arguments.Where(x => x.Value is not null).Select(x => $"{x.Key}={x.Value}"));
+
+            // Commands that can run arbitrary code or install software need a yes first.
+            if (PermissionPolicy.Describe(fctx.Function.Name, fctx.Arguments) is { } command)
+            {
+                string? refusal;
+                await permissionAsk.WaitAsync(token);
+                try { refusal = await CheckPermissionAsync(permissions, permissionHandler(), fctx.Function.Name, command, token); }
+                finally { permissionAsk.Release(); }
+                if (refusal is not null)
+                {
+                    logger.LogTool(name, args, "NOT RUN: " + refusal);
+                    return refusal;
+                }
+            }
+
+            var preview = args.Length > 120 ? args[..120] + "…" : args;
+            started?.Invoke(new ToolCallStart(name, description, preview, args));
+            var result = await next(fctx, token);
+            var resultText = result?.ToString() ?? "";
+            completed?.Invoke(new ToolCallResult(name, args, resultText));
+            logger.LogTool(name, args, resultText);
+            return result;
+        }
+
+        // One sub-agent: a fresh agent with the same model and context, rooted at its own copy of the project.
+        async Task<ChildOutcome> RunSubAgent(SubAgentSpec spec, string root, CancellationToken token)
+        {
+            var childLimits = new TurnLimits(subOptions.MaxToolCalls, 0, 0, 0);
+            var childAgent = ClientFor(root)
+                .AsAIAgent(context.BuildSystemPrompt(root) + SubAgentPrompt, spec.Name.Trim(), tools: BuildTools(root, child: true))
+                .AsBuilder().Use((AIAgent _, FunctionInvocationContext fctx,
+                    Func<FunctionInvocationContext, CancellationToken, ValueTask<object?>> next, CancellationToken t) =>
+                    InvokeTool($"[{spec.Name.Trim()}] ", childLimits, fctx, next, t)).Build();
+            var childSession = await childAgent.CreateSessionAsync(token).ConfigureAwait(false);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var response = await childAgent.RunAsync(new ChatMessage(ChatRole.User, SubAgentTask(spec)), childSession, null, token).ConfigureAwait(false);
+            if (recordSubAgentCost is not null) await recordSubAgentCost(response.Usage, timer.Elapsed.TotalSeconds).ConfigureAwait(false);
+            return new(response.Text ?? "", childLimits.ToolCalls, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount,
+                childLimits.ToolBudgetExceeded(childLimits.ToolCalls));
+        }
+
+        var tools = BuildTools(targetFolder, child: false);
+        if (subOptions.Enabled)
+        {
+            var agents = new AgentPlugin(targetFolder, subOptions, limits, RunSubAgent, n => noticeHandler?.Invoke(n));
+            tools.Add(AIFunctionFactory.Create(agents.Run, name: "Agent_Run"));
+            tools.Add(AIFunctionFactory.Create(agents.Apply, name: "Agent_Apply"));
+            tools.Add(AIFunctionFactory.Create(agents.Results, name: "Agent_Results"));
+            tools.Add(AIFunctionFactory.Create(agents.Discard, name: "Agent_Discard"));
+        }
+
+        var agent = ClientFor(targetFolder)
+            .AsAIAgent(context.BuildSystemPrompt(targetFolder) + UniversalPrompt(speech is not null, imageGen is not null, imageView, subOptions.Enabled, shellOptions.Enabled), "RalfAI", tools: tools)
+            .AsBuilder().Use((AIAgent _, FunctionInvocationContext fctx,
+                Func<FunctionInvocationContext, CancellationToken, ValueTask<object?>> next, CancellationToken token) =>
+                InvokeTool("", limits, fctx, next, token)).Build();
         var session = await agent.CreateSessionAsync().ConfigureAwait(false);
         var history = logger.LoadExistingHistory();
         // Everything ever logged would be re-sent with every model call; keep only the most recent
@@ -195,6 +250,12 @@ public sealed class AgentEngine
             reportedItems = items;
             engine.Notice?.Invoke(new($"Context compacted: {stats.Results} old tool results, {stats.Arguments} large arguments, {stats.Images} images " +
                                       $"summarised (~{stats.CharsSaved / 4:N0} tokens saved per call).", NoticeLevel.Info));
+        };
+        recordSubAgentCost = (usage, seconds) =>
+        {
+            var metrics = TurnMetrics.FromDetails(usage, config, provider, modelId);
+            return engine._costHistory.AppendAsync(new(DateTimeOffset.UtcNow, provider, modelId, metrics?.InputTokens,
+                metrics?.OutputTokens, metrics?.TotalTokens, metrics?.EstimatedCostUsd, seconds));
         };
         started = x => engine.ToolCallStarted?.Invoke(x);
         completed = x => engine.ToolCallCompleted?.Invoke(x);
@@ -225,7 +286,7 @@ public sealed class AgentEngine
         _undo.BeginTurn(userText);
         AgentTurnResult result;
         try { result = await SendCoreAsync(userText, images, ct); }
-        finally { LastTurnChanges = _undo.EndTurn(); }
+        finally { LastTurnChanges = _undo.EndTurn(); _permissions.EndTurn(); }
         return result with { Changes = LastTurnChanges };
     }
 
@@ -374,7 +435,8 @@ public sealed class AgentEngine
     {
         string Refusal(string reason) => $"Permission denied: `{command}` was not run ({reason}). Do not try it again; use another approach, or ask the user to run it themselves.";
 
-        switch (policy.Evaluate(command))
+        var isShell = toolName == Plugins.ShellPlugin.ToolName;
+        switch (policy.Evaluate(command, isShell))
         {
             case PermissionDecision.Allow: return null;
             case PermissionDecision.Deny: return Refusal("blocked by the permission rules or already refused by the user");
@@ -383,12 +445,16 @@ public sealed class AgentEngine
         if (handler is null)
             return Refusal("it needs the user's approval and this session cannot ask; allow it in Permissions:Allow, or set Permissions:Mode to allow");
 
-        var request = new PermissionRequest(toolName, command, PermissionPolicy.PatternFor(command), PermissionPolicy.WhyAsk(command));
+        // "Always" on a shell command means this exact command; for the other tools it is a pattern like "dotnet run*".
+        var request = new PermissionRequest(toolName, command, isShell ? command : PermissionPolicy.PatternFor(command), PermissionPolicy.WhyAsk(command));
         switch (await handler(request, ct))
         {
             case PermissionAnswer.AllowOnce: return null;
             case PermissionAnswer.AllowAlways:
-                policy.GrantSession(request.AlwaysPattern);
+                policy.Grant(request);
+                return null;
+            case PermissionAnswer.AllowRestOfTurn:
+                policy.AllowRestOfTurn();
                 return null;
             default:
                 policy.Refuse(command);
@@ -411,13 +477,38 @@ public sealed class AgentEngine
     private static bool Is429(Exception ex) => ex.Message.Contains("429", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase) || (ex.InnerException is not null && Is429(ex.InnerException));
     private static string FriendlyToolName(string name) { var i = name.IndexOf('_'); return i > 0 ? name[..i] + "." + name[(i + 1)..] : name; }
-    private static string UniversalPrompt(bool speech, bool imageGen, bool imageView) => "\n\n## Engine tools\nAI.Ask and JPG/PNG manipulation are available."
+    private static string UniversalPrompt(bool speech, bool imageGen, bool imageView, bool subAgents, bool shell) => "\n\n## Engine tools\nAI.Ask and JPG/PNG manipulation are available."
         + (imageView ? " Image.View shows you image files of the project (PNG, JPEG, GIF, WebP): when the content of a picture matters, look at it instead of guessing from its name." : "")
         + (imageGen ? " Image.GenerateAI is available; to keep a character, a style or a layout consistent, pass the project's images as referencePaths rather than describing them." : "") + (speech ? " Speech.Speak and Speech.Listen are available." : "")
+        + (shell ? " Shell.Run runs a command in PowerShell, cmd, bash or WSL on the user's machine: the user approves every command, so run only what the task needs, prefer the dedicated tools (FileSystem.*, DotNet.*) when they do the job, and never print, copy or send secrets, keys or tokens." : "")
         + "\n\n## Efficiency\nEvery model round-trip is slow and re-sends the whole conversation. When several tool calls do not depend on each other "
         + "(writing multiple files, reading several files, listing folders), issue them together in the same response instead of one per turn, "
         + "and skip re-reading files you just wrote."
         + "\n\n## Editing and exploring files\nChange part of an existing file with FileSystem.EditFile (exact oldText, unique, then newText); use WriteFile only for new files "
         + "or a full rewrite. For the same change in many files (renames, constants) use FileSystem.ReplaceInFiles once instead of editing file by file. To find something use FileSystem.SearchFiles (text/regex) or FileSystem.FindFiles (names) instead of listing or reading everything, "
-        + "and read just the part you need with FileSystem.ReadFile startLine/endLine.";
+        + "and read just the part you need with FileSystem.ReadFile startLine/endLine."
+        + (subAgents ? SubAgentsPrompt : "");
+
+    private const string SubAgentsPrompt =
+        "\n\n## Sub-agents\nAgent.Run starts sub-agents in parallel, each on its own copy of the project; Agent.Apply brings one agent's changes back; "
+        + "Agent.Results and Agent.Discard manage them. Use them only for large pieces of work that are independent and live in different files "
+        + "(a parser and a generator, say), never for small tasks and never for the same file in two agents. You are the coordinator: split the work "
+        + "so that each agent owns its files, put the shared contracts (data model, tokens, errors, serialization) in readOnly, give each agent an "
+        + "acceptance it can check itself (a build, a named test, a corpus), then read the reports, Apply what you accept, and run the full build "
+        + "and tests yourself. A sub-agent that failed, timed out or hit its limit still left its report and changes: decide whether to apply "
+        + "them, redo the task or do it yourself.";
+
+    private const string SubAgentPrompt =
+        "\n\n## You are a sub-agent\nRalfAI's main agent started you for one task, in your own copy of the project: change files freely here, "
+        + "nothing reaches the real project until the coordinator applies it. You cannot ask the user questions and cannot start other agents. "
+        + "Files listed as read-only cannot be changed: if you need a change there, say so in your report. Work until the acceptance holds, "
+        + "checking it yourself (build, tests), and stop when it does or when you are blocked. Finish with a short report: MET, NOT MET or "
+        + "BLOCKED, the files you changed and why, how you verified it, and what the coordinator must check. Do not repeat file contents in it.";
+
+    private static string SubAgentTask(SubAgentSpec spec)
+    {
+        var readOnly = (spec.ReadOnly ?? []).Where(g => !string.IsNullOrWhiteSpace(g)).ToArray();
+        return $"Task:\n{spec.Task}\n\nAcceptance (you are done when this holds; check it yourself):\n{spec.Acceptance}"
+            + (readOnly.Length == 0 ? "" : $"\n\nRead-only, do not change: {string.Join(", ", readOnly)}");
+    }
 }

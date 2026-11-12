@@ -8,7 +8,8 @@ public enum PermissionMode { Ask, Allow, Deny }
 
 public enum PermissionDecision { Allow, Ask, Deny }
 
-public enum PermissionAnswer { AllowOnce, AllowAlways, Deny }
+/// <summary><see cref="AllowRestOfTurn"/>: everything the agent asks until the end of the current request, except what a Deny rule or an earlier refusal forbids.</summary>
+public enum PermissionAnswer { AllowOnce, AllowAlways, Deny, AllowRestOfTurn }
 
 /// <summary>What the agent wants to run. <see cref="AlwaysPattern"/> is the rule a "always allow" answer adds for the session.</summary>
 public sealed record PermissionRequest(string ToolName, string Command, string AlwaysPattern, string Why);
@@ -53,6 +54,8 @@ public sealed class PermissionPolicy
     private readonly List<Regex> _userDeny;
     private readonly List<Regex> _sessionAllow = [];
     private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _sessionExact = new(StringComparer.Ordinal);   // shell commands allowed "always": this exact command only
+    private bool _restOfTurn;   // the user said "go on until the end": no more questions until the request ends
     private readonly object _gate = new();
 
     public PermissionPolicy(PermissionMode mode, IEnumerable<string>? allow = null, IEnumerable<string>? deny = null)
@@ -93,6 +96,7 @@ public sealed class PermissionPolicy
             "Rust_RunCargo" => "cargo " + Text("arguments"),
             "Rust_RunRustup" => "rustup " + Text("arguments"),
             "Rust_EnsureToolchain" => "rust install-toolchain",
+            Plugins.ShellPlugin.ToolName => Plugins.ShellPlugin.Describe(Text("shell"), Text("command")),
             _ => null,
         };
         return command is null ? null : Normalize(command);
@@ -120,6 +124,7 @@ public sealed class PermissionPolicy
     public static string WhyAsk(string command)
     {
         var c = command.ToLowerInvariant();
+        if (IsShellCommand(c)) return "runs a shell command";
         if (c.StartsWith("dotnet run") || c.StartsWith("cargo run") || c.StartsWith("dotnet exec")) return "runs the project's code";
         if (c.Contains("install") || c.StartsWith("rustup") || c.StartsWith("dotnet tool") || c.StartsWith("dotnet workload")) return "downloads or installs software";
         if (c.Contains("publish") || c.Contains("login") || c.Contains("push") || c.Contains("yank")) return "talks to a package registry";
@@ -128,13 +133,37 @@ public sealed class PermissionPolicy
 
     // ── Decision ─────────────────────────────────────────────────────────────
 
-    public PermissionDecision Evaluate(string command)
+    /// <summary>True for a command line made by <see cref="Plugins.ShellPlugin.Describe"/>: a shell name, then the command.</summary>
+    private static bool IsShellCommand(string lowerCommand)
+        => lowerCommand.Split(' ', 2)[0] is var first && (first == "shell" || Plugins.ShellPlugin.Shells.Contains(first));
+
+    // What chains or redirects commands (; & | < > ` $( and the ⏎ that stands for a line break).
+    private static readonly Regex ShellOperators = new(@"[;&|<>`⏎]|\$\(", RegexOptions.CultureInvariant);
+
+    /// <summary>The parts of a shell command line that can run on their own, each with the shell name in front, so that Deny rules can see them.</summary>
+    private static IEnumerable<string> ShellSegments(string lowerCommand)
+    {
+        var parts = lowerCommand.Split(' ', 2);
+        if (parts.Length < 2) yield break;
+        foreach (var segment in Regex.Split(parts[1], @"[;&|`⏎]+|\$\(").Select(s => s.Trim()).Where(s => s.Length > 0))
+            yield return parts[0] + " " + segment;
+    }
+
+    /// <param name="shell">True for a command made by the shell tool: <c>Allow</c> rules do not cover chained commands, "always" means this exact command, and <c>Deny</c> rules also match every piece of a chain.</param>
+    public PermissionDecision Evaluate(string command, bool shell = false)
     {
         var c = Normalize(command).ToLowerInvariant();
         lock (_gate)
         {
             if (_refused.Contains(c) || _userDeny.Any(r => r.IsMatch(c))) return PermissionDecision.Deny;
-            if (Mode == PermissionMode.Allow) return PermissionDecision.Allow;
+            if (shell && ShellSegments(c).Any(segment => _userDeny.Any(r => r.IsMatch(segment)))) return PermissionDecision.Deny;
+            if (Mode == PermissionMode.Allow || _restOfTurn) return PermissionDecision.Allow;
+            if (shell)
+            {
+                if (_sessionExact.Contains(c)) return PermissionDecision.Allow;
+                if (!ShellOperators.IsMatch(c) && _userAllow.Any(r => r.IsMatch(c))) return PermissionDecision.Allow;
+                return Mode == PermissionMode.Deny ? PermissionDecision.Deny : PermissionDecision.Ask;
+            }
             if (_userAllow.Any(r => r.IsMatch(c)) || _sessionAllow.Any(r => r.IsMatch(c))) return PermissionDecision.Allow;
             if (AskRules.Any(r => r.IsMatch(c))) return Mode == PermissionMode.Deny ? PermissionDecision.Deny : PermissionDecision.Ask;
             if (AllowRules.Any(r => r.IsMatch(c))) return PermissionDecision.Allow;
@@ -146,6 +175,34 @@ public sealed class PermissionPolicy
     public void GrantSession(string pattern)
     {
         lock (_gate) _sessionAllow.Add(Glob(pattern));
+    }
+
+    /// <summary>
+    /// "Go on until the end": no more questions until <see cref="EndTurn"/>. The Deny rules and the commands the user already
+    /// refused still apply (they are checked before this), so the answer cannot unlock what the configuration forbids.
+    /// </summary>
+    public void AllowRestOfTurn()
+    {
+        lock (_gate) _restOfTurn = true;
+    }
+
+    /// <summary>The request is over: questions start again. Called by the engine at the end of every turn.</summary>
+    public void EndTurn()
+    {
+        lock (_gate) _restOfTurn = false;
+    }
+
+    /// <summary>"Always allow" for this exact shell command only (a pattern would also admit <c>ls; rm -rf x</c>).</summary>
+    public void GrantSessionExact(string command)
+    {
+        lock (_gate) _sessionExact.Add(Normalize(command).ToLowerInvariant());
+    }
+
+    /// <summary>Applies an "always allow" answer: the exact command for the shell tool, the request's pattern for the others.</summary>
+    public void Grant(PermissionRequest request)
+    {
+        if (request.ToolName == Plugins.ShellPlugin.ToolName) GrantSessionExact(request.Command);
+        else GrantSession(request.AlwaysPattern);
     }
 
     /// <summary>The user said no to exactly this command: refuse it again without asking.</summary>

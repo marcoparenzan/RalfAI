@@ -8,7 +8,7 @@ Per le altre funzioni vedi [USAGE.md](USAGE.md); come funziona dentro, passo per
 
 | Cosa vuoi fare | Come | Chi decide |
 |---|---|---|
-| Far vedere un'immagine al modello | `@percorso.png` nel prompt, oppure `Ctrl+V` | tu |
+| Far vedere un'immagine al modello | `@percorso.png` nel prompt, oppure `Alt+V`/`Ctrl+V` | tu |
 | Far guardare al modello le immagini del progetto | lo chiedi, lui usa `Image.View` | il modello |
 | Creare un'immagine da una descrizione | lo chiedi, lui usa `Image.GenerateAI` | il modello |
 | Creare un'immagine partendo da immagini esistenti (stesso personaggio, stesso stile) | lo chiedi, lui usa `Image.GenerateAI` con `referencePaths` | il modello |
@@ -21,8 +21,11 @@ Gli strumenti `Image.*` ci sono in **tutti i contesti** (sono del motore, non de
 
 - **`@file`**: scrivi `@refs/marco1.png` (o `@"cartella con spazi/foto.jpg"`) nel prompt. Il menu `@` aiuta a trovare il
   file. Il nome resta nel testo, così il modello sa come si chiama l'immagine.
-- **`Ctrl+V`**: incolla un'immagine dalla clipboard (uno screenshot, un'immagine copiata) o dei file immagine copiati da
-  Esplora risorse. Uno screenshot viene salvato come PNG in `.ralfai/attachments/` e allegato.
+- **`Alt+V`** (o `Ctrl+V`): incolla un'immagine dalla clipboard (uno screenshot, un'immagine copiata) o dei file immagine copiati da
+  Esplora risorse. Uno screenshot viene salvato come PNG in `.ralfai/attachments/` e allegato. I file copiati da fuori
+  della cartella target vengono copiati anche loro lì; i file che non sono immagini restano menzioni `@` da leggere
+  (vedi [USAGE.md](USAGE.md#editor-menzioni--e-cronologia)). In Windows Terminal serve `Alt+V`: `Ctrl+V` lo intercetta
+  il terminale, che senza testo nella clipboard non manda nulla all'app.
 - Formati: **PNG, JPEG, GIF, WebP**. Al massimo **8 immagini** per messaggio e **20 MB** per file. Oltre 2048 px per lato
   vengono ridotte (costerebbero molti token senza vantaggio).
 - Le immagini viaggiano **dentro il tuo messaggio**, insieme al testo.
@@ -87,7 +90,7 @@ Dettagli:
 
 ## 4. Modificare immagini senza AI (`Image.*`)
 
-Operazioni locali, veloci e gratuite, fatte con ImageSharp sui file del progetto:
+Operazioni locali, veloci e gratuite, fatte con SkiaSharp sui file del progetto:
 
 | Strumento | Cosa fa |
 |---|---|

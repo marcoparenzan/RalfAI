@@ -1,6 +1,5 @@
 using Microsoft.Extensions.AI;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Xunit;
 using static RalfAI.Tests.ScriptedChatClient;
 
@@ -226,7 +225,7 @@ public sealed class AgentEngineTests
         var client = Of(_ => [Text("vedo un quadrato")]);
         using var h = await EngineHarness.CreateAsync(client);
         var path = h.PathOf("foto.png");
-        using (var image = new Image<Rgba32>(8, 8)) image.SaveAsPng(path);
+        TestImages.SaveSolid(path, 8, 8);
         var (images, warnings) = ImageAttachments.Resolve("cosa c'e in @foto.png ?", h.Folder);
         Assert.Empty(warnings);
 

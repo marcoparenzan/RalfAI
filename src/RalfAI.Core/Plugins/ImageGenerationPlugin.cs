@@ -1,9 +1,6 @@
 using System.ComponentModel;
 using RalfAI.ImageGeneration;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
+using SkiaSharp;
 
 namespace RalfAI.Plugins;
 
@@ -11,7 +8,7 @@ namespace RalfAI.Plugins;
 /// Lets the agent generate new images (logos, icons, illustrations) from a text prompt via
 /// <see cref="ImageGenerationService"/>. Only registered when an image-generation model is
 /// configured for the active AI provider. Always saves as JPG/PNG, converting the model's raw
-/// output with ImageSharp if the requested extension differs.
+/// output with SkiaSharp if the requested extension differs.
 /// </summary>
 public sealed class ImageGenerationPlugin(ImageGenerationService imageGen, string rootFolder)
 {
@@ -55,12 +52,10 @@ public sealed class ImageGenerationPlugin(ImageGenerationService imageGen, strin
 
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
-        using var image = Image.Load(bytes.ToArray());
-        IImageEncoder encoder = extension.Equals(".png", StringComparison.OrdinalIgnoreCase)
-            ? new PngEncoder()
-            : new JpegEncoder();
+        using var image = Raster.Decode(bytes.ToArray());
+        var encoded = Raster.Encode(image, Raster.FormatFor(extension));
         FileChangeNotifier.BeforeChange(rootFolder, fullPath);
-        await image.SaveAsync(fullPath, encoder);
+        await File.WriteAllBytesAsync(fullPath, encoded);
 
         var from = references.Count == 0 ? "" : $", from {references.Count} reference image(s): {string.Join(", ", referencePaths!.Where(p => !string.IsNullOrWhiteSpace(p)))}";
         return $"OK — generated and written {outputPath} ({image.Width}x{image.Height} px, model: {imageGen.ModelId}{from})";
@@ -89,10 +84,8 @@ public sealed class ImageGenerationPlugin(ImageGenerationService imageGen, strin
             var (content, mediaType) = (loaded.Content, loaded.MediaType);
             if (mediaType is not "image/png" and not "image/jpeg")
             {
-                using var image = Image.Load(content.ToArray());
-                using var png = new MemoryStream();
-                image.Save(png, new PngEncoder());
-                (content, mediaType) = (BinaryData.FromBytes(png.ToArray()), "image/png");
+                using var image = Raster.Decode(content.ToArray());
+                (content, mediaType) = (BinaryData.FromBytes(Raster.Encode(image, SKEncodedImageFormat.Png)), "image/png");
             }
             var fileName = Path.ChangeExtension(Path.GetFileName(full), mediaType == "image/png" ? ".png" : Path.GetExtension(full));
             references.Add(new ImageReference(content, fileName, mediaType));

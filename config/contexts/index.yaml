@@ -1,32 +1,38 @@
 # Contexts offered by this source. RalfAI reads this file, then <name>.yaml for each context it needs.
 # When a context changes: raise its version, set updated, move the old sha256 into previous and put the new one
 # (RalfAI.Tests checks that every sha256 matches its file). See USAGE.md, "Contesti".
-updated: 2026-10-24
+updated: 2026-11-12
 contexts:
   - name: dotnet
-    version: 2
-    updated: 2026-10-24
-    sha256: 3678fe67b68f79723be56f05fca613ef9aeeab400c6247d686fe8fb2c654a170
+    version: 3
+    updated: 2026-10-25
+    sha256: 401f9496245ea2cb28018a8c5d151cb372aa5f002b18578fe5797317b4e6e965
     previous:
+      - 3678fe67b68f79723be56f05fca613ef9aeeab400c6247d686fe8fb2c654a170
       - beed1576b92c886fdc972be57b178cd6374eba22590e70000f9f2235b5d0cade
   - name: dotnet10
-    version: 1
-    updated: 2026-10-24
-    sha256: 90de52e84c14ae1c90d454b39f5f88e2159d8fe8f8dcc1d1d5001d82d6a15348
-  - name: dotnet11
     version: 2
-    updated: 2026-10-24
-    sha256: 829003790b47259a8c580ecd20b36ab5f38f5347100bcf8a52515fb4bf6a408d
+    updated: 2026-10-25
+    sha256: 6499ba3e8aa09936c06459ae4152b7ef8e30c82ca52956523a8a4ca5fba1fbd0
     previous:
+      - 90de52e84c14ae1c90d454b39f5f88e2159d8fe8f8dcc1d1d5001d82d6a15348
+  - name: dotnet11
+    version: 3
+    updated: 2026-10-25
+    sha256: 8732c07cb29fd084ebdca56fa83e08adb1cb94333ee8e1ddab5d514a3a1b65a3
+    previous:
+      - 829003790b47259a8c580ecd20b36ab5f38f5347100bcf8a52515fb4bf6a408d
       - c6bd7eada067ce6c4b8dd6e042dd34d3b2f7f4a2fbc4708470eaa33862ea9605
   - name: rust
     version: 1
     updated: 2026-10-24
     sha256: b8fbc23e883b44379ad00fb2a4db7aaf48f209b293ce4c621286f4a0a296b32e
   - name: markdown
-    version: 1
-    updated: 2026-10-24
-    sha256: d118a7d16a8979469e7bb6fdd6c63176dd339c4d9fda25d0e03558138313e9c3
+    version: 2
+    updated: 2026-11-12
+    sha256: d4c94e0936818a7fb1120ddfbe4b01ff2138de2b04c180f0b735be0d80f6d6d2
+    previous:
+      - d118a7d16a8979469e7bb6fdd6c63176dd339c4d9fda25d0e03558138313e9c3
   - name: html
     version: 1
     updated: 2026-10-24

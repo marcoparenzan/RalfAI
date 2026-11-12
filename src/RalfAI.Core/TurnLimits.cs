@@ -16,26 +16,40 @@ public sealed class TurnStoppedException(string message) : Exception(message);
 /// characters when healthy and runs away when the model repeats itself.</item>
 /// </list>
 /// </summary>
-public sealed class TurnLimits(int maxToolCalls, long maxOutputTokens, int maxReasoningChars)
+public sealed class TurnLimits(int maxToolCalls, long maxOutputTokens, int maxReasoningChars, int maxSubAgents = TurnLimits.DefaultMaxSubAgents)
 {
+    public const int DefaultMaxSubAgents = 8;
     public const int ToolCallGrace = 10;
     public const int DefaultMaxToolCalls = 150;
     public const long DefaultMaxOutputTokens = 50_000;
     public const int DefaultMaxReasoningChars = 30_000;
 
     private int _toolCalls;
+    private int _subAgents;
 
     public int MaxToolCalls { get; } = maxToolCalls;
     public long MaxOutputTokens { get; } = maxOutputTokens;
     public int MaxReasoningChars { get; } = maxReasoningChars;
+    /// <summary>Sub-agents the main agent may start in one turn (0 = no limit); each has its own tool-call limit on top.</summary>
+    public int MaxSubAgents { get; } = maxSubAgents;
     public int ToolCalls => Volatile.Read(ref _toolCalls);
 
     public static TurnLimits FromConfig(IConfiguration config) => new(
         int.TryParse(config["Limits:MaxToolCalls"], out var calls) && calls >= 0 ? calls : DefaultMaxToolCalls,
         long.TryParse(config["Limits:MaxOutputTokens"], out var tokens) && tokens >= 0 ? tokens : DefaultMaxOutputTokens,
-        int.TryParse(config["Limits:MaxReasoningChars"], out var chars) && chars >= 0 ? chars : DefaultMaxReasoningChars);
+        int.TryParse(config["Limits:MaxReasoningChars"], out var chars) && chars >= 0 ? chars : DefaultMaxReasoningChars,
+        int.TryParse(config["SubAgents:MaxPerTurn"], out var agents) && agents >= 0 ? agents : DefaultMaxSubAgents);
 
-    public void StartTurn() => Interlocked.Exchange(ref _toolCalls, 0);
+    public void StartTurn()
+    {
+        Interlocked.Exchange(ref _toolCalls, 0);
+        Interlocked.Exchange(ref _subAgents, 0);
+    }
+
+    /// <summary>Counts <paramref name="count"/> more sub-agents in this turn and returns the total so far.</summary>
+    public int CountSubAgents(int count) => Interlocked.Add(ref _subAgents, count);
+
+    public bool SubAgentBudgetExceeded(int total) => MaxSubAgents > 0 && total > MaxSubAgents;
 
     /// <summary>Counts one tool call and returns its number within the turn (1-based). Safe for parallel calls.</summary>
     public int CountToolCall() => Interlocked.Increment(ref _toolCalls);
