@@ -1,0 +1,46 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><base href="/"/>
+<script src="https://cdn.jsdelivr.net/npm/@@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+@@theme { --color-brand-500: #6366f1; }
+@@layer components {
+.markdown { @@apply break-words leading-7; }
+.markdown h1 { @@apply text-2xl font-bold my-4; }
+.markdown h2 { @@apply text-xl font-bold my-3; }
+.markdown h3 { @@apply text-lg font-semibold my-2; }
+.markdown p { @@apply my-3; }
+.markdown pre { @@apply overflow-x-auto bg-slate-950 text-slate-100 p-4 rounded-xl my-3; }
+.markdown code { @@apply font-mono text-sm; }
+.markdown ul { @@apply list-disc pl-6; }
+.markdown ol { @@apply list-decimal pl-6; }
+.markdown a { @@apply text-indigo-600 underline; }
+.markdown table { @@apply w-full my-4; }
+.markdown th, .markdown td { @@apply border border-slate-300 p-2 text-left; }
+.markdown blockquote { @@apply border-l-4 border-indigo-300 pl-4 text-slate-500; }
+}
+</style>
+<ImportMap/><HeadOutlet/>
+</head>
+<body class="bg-slate-50 text-slate-900"><Routes/><script src="@Assets["_framework/blazor.web.js"]"></script>
+<script>
+// Enter sends the prompt, Shift+Enter inserts a new line (browser default). Delegated on document so it survives
+// Blazor re-renders; it clicks the real send button, so the disabled state (empty prompt, busy) is respected.
+// Auto-scroll: keep #messages pinned to the bottom while content grows (streaming, new messages), unless the user
+// scrolled up to read. Selecting a chat or sending re-pins it.
+let pinned = true;
+const nearBottom = el => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+document.addEventListener("scroll", e => { if (e.target.id === "messages") pinned = nearBottom(e.target); }, true);
+document.addEventListener("click", e => { if (e.target.closest("aside, #send-button")) pinned = true; });
+new MutationObserver(() => {
+    const el = document.getElementById("messages");
+    if (el && pinned) el.scrollTop = el.scrollHeight;
+}).observe(document.body, { childList: true, subtree: true, characterData: true });
+document.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || !e.target.matches("#prompt")) return;
+    e.preventDefault();
+    document.getElementById("send-button")?.click();
+});
+</script></body>
+</html>

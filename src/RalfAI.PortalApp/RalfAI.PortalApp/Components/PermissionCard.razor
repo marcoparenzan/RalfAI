@@ -1,0 +1,29 @@
+@using RalfAI
+<div role="alertdialog" aria-label="Conferma comando" class="rounded-xl border border-amber-300 bg-amber-50 p-4 my-3 text-sm">
+    <p class="font-semibold text-amber-900">⚠ Ralf vuole eseguire un comando</p>
+    <p class="text-amber-800 mt-1">Questo comando @Reason.</p>
+    <pre id="permission-command" class="mt-2 overflow-x-auto rounded-lg bg-slate-950 p-3 text-slate-100 whitespace-pre-wrap break-all">@CommandText</pre>
+    <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" id="permission-allow-once" @onclick="() => Answer(PermissionAnswer.AllowOnce)"
+                class="rounded-lg bg-indigo-600 px-4 py-2 text-white">Consenti una volta</button>
+        <button type="button" id="permission-allow-always" @onclick="() => Answer(PermissionAnswer.AllowAlways)"
+                class="rounded-lg border border-indigo-300 px-4 py-2 text-indigo-700">@AlwaysLabel</button>
+        <button type="button" id="permission-allow-turn" @onclick="() => Answer(PermissionAnswer.AllowRestOfTurn)"
+                class="rounded-lg border border-amber-400 px-4 py-2 text-amber-900">Consenti tutto fino alla fine della richiesta</button>
+        <button type="button" id="permission-deny" @onclick="() => Answer(PermissionAnswer.Deny)"
+                class="rounded-lg bg-red-100 px-4 py-2 text-red-700">Rifiuta</button>
+    </div>
+    <p class="mt-2 text-xs text-amber-700">Leggilo prima di consentire: gira con l'identità del server, a partire dalla cartella della conversazione, e può uscirne.
+        «Sempre» vale per questa conversazione fino al riavvio del portale. «Tutto fino alla fine» smette di chiedere finché Ralf non ha finito
+        questa richiesta (le regole di divieto restano). Senza risposta entro 5 minuti viene rifiutato.</p>
+</div>
+@code {
+    [Parameter, EditorRequired] public PermissionRequest Request { get; set; } = default!;
+    [Parameter] public EventCallback<PermissionAnswer> OnAnswer { get; set; }
+
+    // The policy shows a line break as " ⏎ " so that a script cannot pass for one line; here it is drawn as the line break it is.
+    private string CommandText => Request.Command.Replace(" ⏎ ", "\n");
+    private string Reason => Request.Why == "runs a shell command" ? "esegue un comando nella shell" : "richiede la tua conferma (" + Request.Why + ")";
+    private string AlwaysLabel => Request.ToolName == "Shell_Run" ? "Consenti sempre questo comando" : $"Consenti sempre ({Request.AlwaysPattern})";
+    private Task Answer(PermissionAnswer answer) => OnAnswer.InvokeAsync(answer);
+}

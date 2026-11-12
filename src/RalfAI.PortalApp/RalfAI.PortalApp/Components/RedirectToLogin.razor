@@ -1,0 +1,3 @@
+@inject NavigationManager Navigation
+<p class="p-6"><a href="/login">Accedi per continuare</a></p>
+@code { protected override void OnInitialized()=>Navigation.NavigateTo("/login",forceLoad:true); }

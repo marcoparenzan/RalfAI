@@ -1,0 +1,11 @@
+@page "/login"
+<PageTitle>Accedi — RalfAI Portal</PageTitle>
+<div class="min-h-screen grid place-items-center p-6"><div class="w-full max-w-sm rounded-3xl bg-white shadow-xl border border-slate-200 p-8">
+<div class="text-indigo-600 font-bold mb-6">✦ RalfAI.PortalApp</div><h1 class="text-2xl font-bold mb-2">Bentornato</h1><p class="text-slate-500 mb-6">Accedi alla tua workspace privata.</p>
+@if(Failed is not null){<p role="alert" class="bg-red-50 text-red-700 p-3 rounded-lg mb-4">Credenziali non valide.</p>}
+<form method="post" action="/auth/login"><AntiforgeryToken/>
+<label class="block text-sm mb-1" for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="128" class="w-full border border-slate-300 rounded-lg p-3 mb-4"/>
+<label class="block text-sm mb-1" for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" class="w-full border border-slate-300 rounded-lg p-3 mb-6"/>
+<button class="w-full bg-indigo-600 text-white rounded-lg p-3 font-semibold">Accedi</button></form>
+</div></div>
+@code { [SupplyParameterFromQuery(Name="failed")] public string? Failed {get;set;} }

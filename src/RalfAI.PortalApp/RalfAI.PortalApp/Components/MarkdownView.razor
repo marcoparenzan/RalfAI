@@ -1,0 +1,7 @@
+@inject RalfAI.PortalApp.Services.RichMarkdown Renderer
+<div class="markdown">@((MarkupString)Renderer.Render(Text,ConversationId))</div>
+@code {
+    [Parameter] public string Text {get;set;}="";
+    /// <summary>When set, relative image paths in the text are resolved against this conversation's workspace.</summary>
+    [Parameter] public Guid? ConversationId {get;set;}
+}
