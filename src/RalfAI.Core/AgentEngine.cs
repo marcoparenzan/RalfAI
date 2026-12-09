@@ -77,17 +77,18 @@ public sealed class AgentEngine
         _reasoningEffort = Enum.TryParse<ReasoningEffort>(configuration["Reasoning:Effort"], ignoreCase: true, out var effort) ? effort : null;
     }
 
+    /// <param name="extraTools">Tools the host adds to the main agent's own (Studio's Session_* tools); they go through the same limits, permission check and log.</param>
     public static Task<AgentEngine> CreateAsync(IConfiguration config, string targetFolder, string contextKey,
-        IAgentContext context, CancellationToken ct = default)
-        => CreateCoreAsync(config, targetFolder, contextKey, context, chatClientOverride: null);
+        IAgentContext context, CancellationToken ct = default, IReadOnlyList<AITool>? extraTools = null)
+        => CreateCoreAsync(config, targetFolder, contextKey, context, chatClientOverride: null, extraTools);
 
     /// <summary>Creates an engine around a given chat client instead of the configured provider - for tests and embedding.</summary>
     public static Task<AgentEngine> CreateAsync(IConfiguration config, string targetFolder, string contextKey,
-        IAgentContext context, IChatClient chatClient, string modelId = "test-model")
-        => CreateCoreAsync(config, targetFolder, contextKey, context, (chatClient, modelId));
+        IAgentContext context, IChatClient chatClient, string modelId = "test-model", IReadOnlyList<AITool>? extraTools = null)
+        => CreateCoreAsync(config, targetFolder, contextKey, context, (chatClient, modelId), extraTools);
 
     private static async Task<AgentEngine> CreateCoreAsync(IConfiguration config, string targetFolder, string contextKey,
-        IAgentContext context, (IChatClient Client, string ModelId)? chatClientOverride)
+        IAgentContext context, (IChatClient Client, string ModelId)? chatClientOverride, IReadOnlyList<AITool>? extraTools = null)
     {
         var toolChars = int.TryParse(config["Log:ToolOutputChars"], out var tc) && tc >= 0 ? tc : 2000;
         var maxLogMb = double.TryParse(config["Log:MaxMegabytes"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mb) && mb >= 0 ? mb : 5;
@@ -214,6 +215,7 @@ public sealed class AgentEngine
         }
 
         var tools = BuildTools(targetFolder, child: false);
+        if (extraTools is not null) tools.AddRange(extraTools);
         if (subOptions.Enabled)
         {
             var agents = new AgentPlugin(targetFolder, subOptions, limits, RunSubAgent, n => noticeHandler?.Invoke(n));

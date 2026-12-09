@@ -174,7 +174,7 @@ public sealed class SessionHost
     /// <summary>Raised from any thread whenever something the window shows changed.</summary>
     public event Action? Changed;
 
-    public static async Task<SessionHost> OpenAsync(IConfiguration config, string folder, string? contextKey = null)
+    public static async Task<SessionHost> OpenAsync(IConfiguration config, string folder, string? contextKey = null, SessionManager? manager = null)
     {
         Directory.CreateDirectory(folder);
         var key = contextKey ?? FolderConfigStore.LoadContext(folder) ?? config["AgentContext"] ?? ContextRegistry.DefaultName;
@@ -192,14 +192,28 @@ public sealed class SessionHost
         var available = Connections.List(config);
         var chosen = Connections.Find(available, FolderConfigStore.LoadConnection(folder));
         var current = chosen ?? Connections.Default(available, config);
-        var engine = await AgentEngine.CreateAsync(Connections.Apply(config, chosen, key), folder, key, context);
+        // With other tabs around, the session can hand work to them (Session_List / Session_Send / Session_Read).
+        var links = manager is null ? null : new SessionTools(manager, SessionToolsOptions.FromConfig(config));
+        var extra = links?.Tools is { Count: > 0 } tools ? tools : null;
+        var engine = await AgentEngine.CreateAsync(Connections.Apply(config, chosen, key), folder, key, context, default, extra);
         var options = new ConnectionOptions(available, current?.Id,
-            connection => AgentEngine.CreateAsync(Connections.Apply(config, connection, key), folder, key, engine.Context));
-        return new SessionHost(engine, options);
+            connection => AgentEngine.CreateAsync(Connections.Apply(config, connection, key), folder, key, engine.Context, default, extra));
+        var host = new SessionHost(engine, options) { Links = extra is null ? null : links };
+        if (extra is not null) links!.Bind(host);
+        return host;
     }
 
+    /// <summary>The session whose Session_Send started the request now running here (null for the user's own requests).</summary>
+    public SessionHost? DrivenBy { get; private set; }
+
+    /// <summary>The Session_* tools of this session (null when they are off).</summary>
+    public SessionTools? Links { get; set; }
+
     /// <summary>Starts a request in its own task. Ignored while another one runs or when the text is empty.</summary>
-    public bool Send(string text)
+    public bool Send(string text) => Send(text, null);
+
+    /// <summary>The same, for a message another session sends (shown as coming from it).</summary>
+    internal bool Send(string text, SessionHost? driver)
     {
         text = text.Trim();
         if (text.Length == 0) return false;
@@ -212,7 +226,12 @@ public sealed class SessionHost
             var attached = _attachments.ToArray();
             _attachments.Clear();
             AttachNote = null;
-            _entries.Add(new ChatEntry(EntryKind.User, text, attached.Length == 0 ? null : "📎 " + string.Join(", ", attached.Select(a => a.Name))));
+            DrivenBy = driver;
+            if (driver is null) Links?.StartTurn();
+            var details = new List<string>();
+            if (driver is not null) details.Add($"from {driver.Title}");
+            if (attached.Length > 0) details.Add("📎 " + string.Join(", ", attached.Select(a => a.Name)));
+            _entries.Add(new ChatEntry(EntryKind.User, text, details.Count == 0 ? null : string.Join(" · ", details)));
             var turn = _turn = new CancellationTokenSource();
             _running = Task.Run(() => RunAsync(text, attached, turn));
         }
@@ -284,6 +303,7 @@ public sealed class SessionHost
                 _streaming = "";
                 _progress = "";
                 _turn = null;
+                DrivenBy = null;
                 _state = SessionState.Idle;
             }
             turn.Dispose();

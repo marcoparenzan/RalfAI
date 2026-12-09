@@ -10,7 +10,7 @@ namespace RalfAI.Studio.Tests;
 /// A model with no network: it answers "hello". With <c>askShell</c> the first call asks for the shell and the second
 /// answers "done" after the tool result. With a <c>gate</c> the first call waits until the test opens it.
 /// </summary>
-internal sealed class FakeModel(bool askShell = false, TaskCompletionSource? gate = null) : IChatClient
+internal sealed class FakeModel(bool askShell = false, TaskCompletionSource? gate = null, (string Tool, Dictionary<string, object?> Args)? call = null, string answer = "hello") : IChatClient
 {
     private int _calls;
 
@@ -34,11 +34,13 @@ internal sealed class FakeModel(bool askShell = false, TaskCompletionSource? gat
         Last = messages.ToList();
         if (gate is not null && n == 1) await gate.Task.WaitAsync(cancellationToken);
         await Task.Yield();
-        if (askShell && n % 2 == 1)
+        if (call is { } c && n % 2 == 1)
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent($"call-{n}", c.Tool, c.Args)]) { MessageId = $"tools-{n}" };
+        else if (askShell && n % 2 == 1)
             yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent($"call-{n}", "Shell_Run",
                 new Dictionary<string, object?> { ["command"] = "Write-Output ok", ["shell"] = "auto" })]) { MessageId = $"tools-{n}" };
         else
-            yield return new ChatResponseUpdate(ChatRole.Assistant, askShell ? "done" : "hello") { MessageId = $"m-{n}" };
+            yield return new ChatResponseUpdate(ChatRole.Assistant, askShell || call is not null ? "done" : answer) { MessageId = $"m-{n}" };
     }
 
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
@@ -62,7 +64,7 @@ internal sealed class FakeContext : IAgentContext
 
 internal static class Sessions
 {
-    public static IConfiguration Config(bool shell) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    public static IConfiguration Config(bool shell, Dictionary<string, string?>? extra = null) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(extra ?? [])
     {
         ["Shell:Enabled"] = shell ? "true" : "false",
         ["Shell:ScrubEnvironment"] = "true",

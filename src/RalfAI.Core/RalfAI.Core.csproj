@@ -8,7 +8,7 @@
 
   <PropertyGroup>
     <PackageId>RalfAI.Core</PackageId>
-    <Version>1.1.2-net11-preview.1</Version>
+    <Version>1.1.3-net11-preview.1</Version>
     <Authors>Marco Parenzan</Authors>
     <Description>RalfAI's Agent Framework core (AgentEngine, IAgentContext plumbing, tool-call/progress events, cost history) extracted so other hosts can embed the same agent engine RalfAI's own CLI/Studio use.</Description>
   </PropertyGroup>

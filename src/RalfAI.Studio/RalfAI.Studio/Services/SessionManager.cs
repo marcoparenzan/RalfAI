@@ -16,7 +16,7 @@ public sealed class SessionManager
     {
         Configuration = config;
         _list = list ?? new JsonSessionList(JsonSessionList.DefaultPath);
-        _opener = opener ?? (folder => SessionHost.OpenAsync(config, folder));
+        _opener = opener ?? (folder => SessionHost.OpenAsync(config, folder, null, this));
     }
 
     public IConfiguration Configuration { get; }

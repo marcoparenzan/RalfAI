@@ -13,7 +13,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>ralfs</ToolCommandName>
     <PackageId>RalfAI.Studio</PackageId>
-    <Version>2.3.0-net11-preview.1</Version>
+    <Version>2.4.0-net11-preview.1</Version>
     <Description>RalfAI Studio - the window of the RalfAI engine: tabs per folder, files and Monaco editor, clipboard attachments. Start it with ralfs [folder].</Description>
     <Authors>Marco Parenzan</Authors>
     <Copyright>Copyright (c) 2026 Marco Parenzan</Copyright>
