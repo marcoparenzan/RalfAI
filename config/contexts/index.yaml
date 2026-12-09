@@ -1,13 +1,14 @@
 # Contexts offered by this source. RalfAI reads this file, then <name>.yaml for each context it needs.
 # When a context changes: raise its version, set updated, move the old sha256 into previous and put the new one
 # (RalfAI.Tests checks that every sha256 matches its file). See USAGE.md, "Contesti".
-updated: 2026-11-12
+updated: 2026-12-05
 contexts:
   - name: dotnet
-    version: 3
-    updated: 2026-10-25
-    sha256: 401f9496245ea2cb28018a8c5d151cb372aa5f002b18578fe5797317b4e6e965
+    version: 4
+    updated: 2026-12-05
+    sha256: 93a7c517d963ff84d93927e6605e95490affd0b006095ef344275860d73d3c1c
     previous:
+      - 401f9496245ea2cb28018a8c5d151cb372aa5f002b18578fe5797317b4e6e965
       - 3678fe67b68f79723be56f05fca613ef9aeeab400c6247d686fe8fb2c654a170
       - beed1576b92c886fdc972be57b178cd6374eba22590e70000f9f2235b5d0cade
   - name: dotnet10

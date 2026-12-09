@@ -191,9 +191,9 @@ public sealed class ContextSyncTests : IDisposable
     {
         var source = new EmbeddedContextSource();
         var latest = ContextStore.Parse(await source.ReadAsync("dotnet.yaml", default), "dotnet");
-        var ten = ContextStore.Parse(await source.ReadAsync("dotnet10.yaml", default), "dotnet10");
-        Assert.Equal(ten.BuildSystemPrompt("x"), latest.BuildSystemPrompt("x"));
-        Assert.Equal(ten.Tools, latest.Tools);
+        var versioned = ContextStore.Parse(await source.ReadAsync("dotnet11.yaml", default), "dotnet11");
+        Assert.Equal(versioned.BuildSystemPrompt("x"), latest.BuildSystemPrompt("x"));
+        Assert.Equal(versioned.Tools, latest.Tools);
     }
 
     // ── When to look, and where ──────────────────────────────────────────────

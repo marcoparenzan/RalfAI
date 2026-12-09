@@ -2,7 +2,7 @@
 
 <p align="center"><img src="assets/ralfai-logo.svg" alt="RalfAI" width="680"></p>
 
-RalfAI è un coding agent .NET 10 disponibile come CLI e come **RalfAI Studio**, applicazione
+RalfAI è un coding agent .NET 11 disponibile come CLI e come **RalfAI Studio**, applicazione
 Blazor Hybrid Windows con file tree, editor Monaco e anteprima Markdown.
 
 ## Installazione dei tool
@@ -136,7 +136,7 @@ con helper C# autonomi. Non richiedono ImageSharp o licenze Six Labors.
 Su Linux è incluso `SkiaSharp.NativeAssets.Linux.NoDependencies`; Windows/macOS usano
 gli asset transitivi SkiaSharp. L'esecuzione è stata verificata su Windows, non sulle altre
 piattaforme. In caso di errore `libSkiaSharp`, verificare architettura e asset nativi.
-Non apre Ralf e non invia richieste AI. Richiede .NET 10 e restore
+Non apre Ralf e non invia richieste AI. Richiede .NET 11 e restore
 NuGet; non verifica il rendering grafico in Jupyter. Esegue codice del notebook: usarlo solo
 con notebook fidati.
 
@@ -173,14 +173,18 @@ esistenti. I file temporanei vengono eliminati; le immagini rimangono incorporat
 Per controllare un altro notebook fidato, passarlo come primo argomento. `--help` mostra
 la sintassi senza eseguire celle. Questa esportazione non verifica il rendering in Jupyter.
 
-**JupyterNet non è .NET Interactive.** Il repository contiene anche il plugin
-`src/JupyterNet.Kernels.Ralf`: un host JupyterNet che carica questo plugin può eseguire
+**JupyterSharp non è .NET Interactive.** Il repository contiene anche il plugin
+`src/JupyterSharp.Kernels.Ralf`: [JupyterSharp](https://github.com/marcoparenzan/JupyterSharp) lo carica ed esegue
 celle di linguaggio `ralf` direttamente con AgentEngine, senza aprire la CLI.
-Il file `.ipynb` qui fornito usa invece il kernel C# di .NET Interactive: non basta cambiare
-il nome del kernel per convertirlo in un notebook JupyterNet. Per il plugin servono l'host
-JupyterNet e il suo contratto `JupyterNet.Kernels.Abstractions` (attualmente feed locale).
-La configurazione provider si passa tramite `RALFAI_CONFIG_PATH`; i file manipolati dal
-plugin sono relativi alla directory corrente dell'host. Non avviare l'host sulla radice di
-un progetto importante per provare trasformazioni: usare una workspace dimostrativa.
+
+```powershell
+dotnet publish src/JupyterSharp.Kernels.Ralf -c Release --artifacts-path D:\Dev\BuildArtifacts\RalfAI `
+  -o D:\Dev\BuildArtifacts\RalfAI\publish\JupyterSharp.Kernels.Ralf
+```
+
+La cartella pubblicata va indicata a JupyterSharp (`--kernel-paths`, o `jupytersharp.kernelPaths` in VS Code). La
+configurazione del provider si passa con `RALFAI_CONFIG_PATH`. Ralf lavora nella cartella del notebook e vi scrive
+`.ralfai`; le immagini generate compaiono nell'output della cella. Il file `.ipynb` fornito qui usa invece il kernel C#
+di .NET Interactive: non basta cambiare il nome del kernel.
 
 Vedi [USAGE.md](USAGE.md), [ARCHITECTURE.md](ARCHITECTURE.md) e [PROMPTS.md](PROMPTS.md).

@@ -1,14 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <PropertyGroup>
     <PackageId>RalfAI.Abstractions</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.2-net11-preview.1</Version>
     <Authors>Marco Parenzan</Authors>
     <Description>IAgentContext, IDecisionClient and the other extension points RalfAI contexts implement, extracted so other hosts (e.g. a notebook kernel) can build their own contexts without depending on RalfAI's CLI/agent machinery.</Description>
   </PropertyGroup>

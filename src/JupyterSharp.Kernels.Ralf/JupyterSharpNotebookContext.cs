@@ -1,23 +1,23 @@
-using JupyterNet.Kernels.Abstractions;
+using JupyterSharp.Kernels.Abstractions;
 using Microsoft.Extensions.AI;
 using RalfAI.Contexts;
 
-namespace JupyterNet.Kernels.Ralf;
+namespace JupyterSharp.Kernels.Ralf;
 
 /// <summary>
 /// The <see cref="IAgentContext"/> Ralf runs under when invoked as the "ralf" cell language: its
 /// tools are closures over the current <see cref="INotebookHost"/>, so the agent can see, run and
 /// edit the notebook's other cells instead of only ever answering in text.
 /// </summary>
-internal sealed class JupyterNetNotebookContext(INotebookHost notebook) : IAgentContext
+internal sealed class JupyterSharpNotebookContext(INotebookHost notebook) : IAgentContext
 {
-    public string Name => "JupyterNet Notebook";
+    public string Name => "JupyterSharp Notebook";
 
     public string Description =>
-        "A JupyterNet .NET notebook open in VS Code — inspect, run and edit its C#/F#/PySharp/Ontly cells.";
+        "A JupyterSharp .NET notebook open in VS Code — inspect, run and edit its C#/F#/PySharp/Ontly cells.";
 
     public string BuildSystemPrompt(string targetFolder) => """
-        You are Ralf, running as the "ralf" cell language inside a JupyterNet notebook in VS Code.
+        You are Ralf, running as the "ralf" cell language inside a JupyterSharp notebook in VS Code.
         The notebook mixes cells written in csharp/fsharp (built into the host), pysharp (a
         from-scratch Python interpreter) and ontly (a YAML domain-contract compiler that emits
         C#/Python); your own cells are "ralf" prompts like this one, and the user is talking to you

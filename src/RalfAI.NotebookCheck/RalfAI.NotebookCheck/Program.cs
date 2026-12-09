@@ -47,7 +47,7 @@ try
     await File.WriteAllTextAsync(Path.Combine(scratch, "Program.cs"), source);
     await File.WriteAllTextAsync(Path.Combine(scratch, "Check.csproj"), """
         <Project Sdk="Microsoft.NET.Sdk">
-          <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+          <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
           <ItemGroup>
             <PackageReference Include="SkiaSharp" Version="4.154.0" />
             <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.154.0" />
@@ -62,7 +62,7 @@ try
     await process.WaitForExitAsync();
     if (process.ExitCode == 0 && options.ReportPath is not null)
     {
-        var imageFolder = Path.Combine(scratch, "bin", "Debug", "net10.0", "images");
+        var imageFolder = Path.Combine(scratch, "bin", "Debug", "net11.0", "images");
         var images = Directory.EnumerateFiles(imageFolder, "*", SearchOption.AllDirectories)
             .Select(path => new GalleryImage(Path.GetRelativePath(imageFolder, path).Replace('\\', '/'), File.ReadAllBytes(path)));
         var html = ImageGallery.Render(images);

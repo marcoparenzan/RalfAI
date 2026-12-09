@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>JupyterSharp.Kernels.Ralf</PackageId>
+    <Version>0.2.0-net11-preview.1</Version>
+    <Authors>Marco Parenzan</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>A JupyterSharp kernel plugin that runs "ralf" cells on RalfAI's AgentEngine, with tools to inspect, run and edit the notebook's other cells; generated pictures are shown in the cell.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The plugin contract, from D:\Dev\NuGetLocalFeed: the host loads this project's published output and
+         matches its own copy of the contract by identity, so `is IKernelPlugin` works. -->
+    <PackageReference Include="JupyterSharp.Kernels.Abstractions" Version="0.3.1-net11-preview.5" />
+    <PackageReference Include="Markdig" Version="0.37.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RalfAI.Core\RalfAI.Core.csproj" />
+    <ProjectReference Include="..\RalfAI.Abstractions\RalfAI.Abstractions.csproj" />
+    <ProjectReference Include="..\RalfAI.Providers\RalfAI.Providers.csproj" />
+  </ItemGroup>
+
+</Project>
