@@ -1,0 +1,103 @@
+/* Flat look, in step with the native toolbar and status bar around the page: square corners, thin lines, no shadows, system font. */
+:root {
+  --bg: #ffffff; --panel: #f3f3f3; --line: #d6d6d6; --text: #1b1b1b; --dim: #6b6b6b;
+  --accent: #0067c0; --user: #e5f1fb; --danger: #c42b1c; --warn: #9d5d00; --code: #f3f3f3; --code-text: #1b1b1b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1f1f; --panel: #2b2b2b; --line: #3d3d3d; --text: #f0f0f0; --dim: #a0a0a0;
+    --accent: #4cc2ff; --user: #1d3a52; --danger: #ff99a4; --warn: #fce100; --code: #141414; --code-text: #f0f0f0;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: var(--size, 14.7px)/1.5 var(--font, "Segoe UI", system-ui, sans-serif); overflow: hidden; }
+
+/* The tabs on top, then one session: the conversation (or the files) is the only part that scrolls, the prompt stays below it. */
+.shell { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.shell > .frame { min-height: 0; }
+.frame { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.frame > .messages, .frame > .files-slot { grid-row: 1; }
+.frame > .bar.footer { grid-row: 2; }
+.off { display: none !important; }
+.bar { background: var(--panel); padding: 6px 10px; }
+.footer { border-top: 1px solid var(--line); }
+.messages { overflow-y: auto; padding: 10px 14px; }
+
+.msg { margin: 8px 0; max-width: 900px; }
+.msg.user { margin-left: auto; }
+.bubble { background: var(--user); padding: 6px 10px; white-space: pre-wrap; border: 1px solid var(--line); }
+.bubble .attached { margin-top: 4px; font-size: .85em; color: var(--dim); }
+.msg.assistant .details { color: var(--dim); font-size: .85em; margin-top: 4px; }
+.msg.streaming { opacity: .85; }
+.line { color: var(--dim); margin: 2px 0; }
+.line.error { color: var(--danger); }
+.markdown img { max-width: 100%; }
+.markdown pre { background: var(--code); color: var(--code-text); border: 1px solid var(--line); padding: 8px; overflow-x: auto; }
+.markdown code { font-family: Consolas, monospace; }
+.markdown table { border-collapse: collapse; }
+.markdown th, .markdown td { border: 1px solid var(--line); padding: 3px 8px; }
+
+.prompt { display: flex; }
+.prompt textarea { flex: 1; resize: vertical; min-height: 5.5em; max-height: 60vh; background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 6px 8px; font: inherit; outline: none; }
+.prompt textarea:focus { border-color: var(--accent); }
+.prompt textarea:disabled { background: var(--panel); }
+button { background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 3px 12px; font: inherit; cursor: pointer; border-radius: 0; }
+button:hover:not(:disabled) { background: var(--panel); border-color: var(--dim); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { filter: brightness(1.1); background: var(--accent); }
+button.danger { color: var(--danger); border-color: var(--danger); }
+button:disabled { opacity: .5; cursor: default; }
+
+.permission { border: 1px solid var(--warn); padding: 10px 12px; margin: 10px 0; max-width: 900px; background: var(--panel); }
+.permission-title { margin: 0; font-weight: 600; }
+.permission-why { margin: 4px 0; color: var(--dim); }
+.permission pre { background: var(--code); color: var(--code-text); border: 1px solid var(--line); padding: 8px; white-space: pre-wrap; word-break: break-all; }
+.permission-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.empty { display: grid; place-content: center; justify-items: center; gap: 10px; height: 100%; color: var(--dim); padding: 30px; }
+#blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: #5b1d1d; color: #fff; padding: 8px 14px; }
+
+/* Tabs: flat, the active one marked by a line under it. */
+.tabs { display: flex; align-items: stretch; background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 4px; overflow-x: auto; white-space: nowrap; }
+.tab { display: flex; align-items: center; gap: 8px; padding: 5px 4px 5px 12px; border-bottom: 2px solid transparent; color: var(--dim); cursor: pointer; max-width: 240px; }
+.tab:hover { background: var(--bg); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); background: var(--bg); }
+.tab-title { overflow: hidden; text-overflow: ellipsis; }
+.tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+.tab.working .dot { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.tab.waiting .dot { background: var(--warn); }
+@keyframes pulse { 50% { opacity: .3; } }
+.tab-close, .tab-add { border: none; background: transparent; padding: 0 7px; line-height: 1.4; color: var(--dim); }
+.tab-close:hover:not(:disabled), .tab-add:hover:not(:disabled) { background: var(--line); color: var(--text); border: none; }
+.tab-add { font-size: 1.3em; align-self: center; }
+
+/* Files view: the folder on the left, the editor on the right. */
+.files-slot { min-height: 0; display: grid; }
+.files { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); min-height: 0; }
+.filelist { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+.crumb { padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.ask label { grid-column: 1 / -1; font-size: .85em; color: var(--dim); }
+.ask input { background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 3px 8px; font: inherit; min-width: 0; outline: none; }
+.ask input:focus { border-color: var(--accent); }
+.files-message { padding: 5px 10px; font-size: .85em; color: var(--dim); border-bottom: 1px solid var(--line); }
+.files-message.error { color: var(--danger); }
+.entries { list-style: none; margin: 0; padding: 2px; overflow-y: auto; flex: 1; min-height: 0; }
+.entry { display: flex; align-items: center; gap: 8px; padding: 2px 8px; cursor: default; user-select: none; }
+.entry:hover { background: var(--bg); }
+.entry.selected { background: var(--user); outline: 1px solid var(--accent); outline-offset: -1px; }
+.entry.open .entry-name { font-weight: 600; }
+.entry-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-size { color: var(--dim); font-size: .85em; }
+.editor-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.editor-bar { display: flex; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); min-height: 30px; }
+.dim { color: var(--dim); }
+.editor-host { min-height: 0; min-width: 0; }
+
+/* Attachments of the next message. */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg); border: 1px solid var(--line); padding: 0 2px 0 8px; max-width: 280px; }
+.chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-remove { border: none; background: transparent; padding: 0 6px; line-height: 1.3; color: var(--dim); }
+.chip-remove:hover:not(:disabled) { background: var(--line); color: var(--text); border: none; }
+.attach-note { color: var(--warn); font-size: .85em; }

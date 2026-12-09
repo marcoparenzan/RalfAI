@@ -1,0 +1,64 @@
+@using RalfAI.Studio.Services
+@implements IDisposable
+@inject SessionManager Sessions
+@inject StudioCommands Commands
+@inject LayoutService Layout
+@inject IJSRuntime Js
+@* The tab bar is part of the fixed top: one tab per session, with its state, a close button and "+" to add a folder. *@
+<div class="shell">
+    <nav class="tabs" id="tabs" role="tablist">
+        @foreach (var session in Sessions.Sessions)
+        {
+            var current = ReferenceEquals(session, Sessions.Active);
+            <div class="tab @(current ? "active" : "") @StateClass(session)" role="tab" aria-selected="@current" title="@session.Folder"
+                 @onclick="() => Sessions.Activate(session)">
+                <span class="dot" title="@StateText(session)"></span>
+                <span class="tab-title">@session.Title</span>
+                <button type="button" class="tab-close" aria-label="Close @session.Title" @onclick="() => Commands.RequestClose(session)" @onclick:stopPropagation="true">×</button>
+            </div>
+        }
+        <button type="button" id="add-session" class="tab-add" title="Open a folder in a new tab" @onclick="Commands.OpenFolderAsync">+</button>
+    </nav>
+    @if (Sessions.Active is { } active)
+    {
+        <SessionView Session="active" @key="active.Id" />
+    }
+    else
+    {
+        <div class="empty">
+            <p>No session open.</p>
+            <button type="button" class="primary" @onclick="Commands.OpenFolderAsync">Open a folder</button>
+        </div>
+    }
+</div>
+@code {
+    protected override void OnInitialized() { Sessions.Changed += OnChanged; Layout.Changed += OnLayout; }
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() { Sessions.Changed -= OnChanged; Layout.Changed -= OnLayout; }
+
+    // The font chosen in the window: the page takes it as CSS variables (and the editor as its font size).
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await ApplyLayoutAsync();
+    }
+    private void OnLayout() => _ = InvokeAsync(ApplyLayoutAsync);
+    private async Task ApplyLayoutAsync()
+    {
+        try { await Js.InvokeVoidAsync("ralfLayout.apply", Layout.Current.FontFamily, Layout.Current.Pixels); }
+        catch (JSDisconnectedException) { /* the window is closing */ }
+    }
+
+    private static string StateClass(SessionHost session) => session.State switch
+    {
+        SessionState.Working => "working",
+        SessionState.WaitingPermission => "waiting",
+        _ => "idle"
+    };
+
+    private static string StateText(SessionHost session) => session.State switch
+    {
+        SessionState.Working => "working",
+        SessionState.WaitingPermission => "waiting for your answer",
+        _ => "ready"
+    };
+}

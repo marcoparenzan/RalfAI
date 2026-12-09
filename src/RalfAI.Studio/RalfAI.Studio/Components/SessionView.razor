@@ -1,0 +1,123 @@
+@using RalfAI.Studio.Services
+@implements IAsyncDisposable
+@inject IServiceProvider Provider
+@inject IJSRuntime JS
+@* One session: the conversation (or the files) fills the window and is the only part that scrolls; the prompt sits fixed below it.
+   Buttons are in the window's native toolbar and the state in its status bar (see StudioCommands). *@
+<div class="frame">
+    @if (Session.FilesOpened)
+    {
+        @* Opened on first use and then kept, so the editor and its unsaved text survive a switch to the chat. *@
+        <div class="files-slot @(Session.ShowFiles ? "" : "off")"><FilesView Session="Session" /></div>
+    }
+
+    <main id="messages" class="messages @(Session.ShowFiles ? "off" : "")">
+        @foreach (var entry in Session.Entries)
+        {
+            switch (entry.Kind)
+            {
+                case EntryKind.User:
+                    <div class="msg user"><div class="bubble">@entry.Text@if (!string.IsNullOrEmpty(entry.Details)) { <div class="attached">@entry.Details</div> }</div></div>
+                    break;
+                case EntryKind.Assistant:
+                    <div class="msg assistant">
+                        <div class="markdown">@((MarkupString)RichMarkdown.Render(entry.Text, Session.Folder))</div>
+                        @if (!string.IsNullOrEmpty(entry.Details)) { <div class="details">@entry.Details</div> }
+                    </div>
+                    break;
+                case EntryKind.Tool:
+                    <div class="line tool">· @entry.Text</div>
+                    break;
+                case EntryKind.Error:
+                    <div class="line error">⛔ @entry.Text</div>
+                    break;
+                default:
+                    <div class="line info">@entry.Text</div>
+                    break;
+            }
+        }
+        @if (Session.Streaming.Length > 0)
+        {
+            <div class="msg assistant streaming"><div class="markdown">@((MarkupString)RichMarkdown.Render(Session.Streaming, Session.Folder))</div></div>
+        }
+        @if (Session.PendingPermission is { } request)
+        {
+            <PermissionCard Request="request" OnAnswer="Session.Answer" />
+        }
+    </main>
+
+    <footer class="bar footer">
+        @if (Session.Attachments.Count > 0 || Session.AttachNote is not null)
+        {
+            <div class="chips" id="attachments">
+                @foreach (var attachment in Session.Attachments)
+                {
+                    var item = attachment;
+                    <span class="chip" title="@item.RelativePath">
+                        <span>@(item.IsImage ? "🖼" : "📄") @item.Name</span>
+                        <button type="button" class="chip-remove" aria-label="Remove @item.Name" @onclick="@(() => Session.RemoveAttachment(item))">×</button>
+                    </span>
+                }
+                @if (Session.AttachNote is { } note) { <span class="attach-note" id="attach-note">@note</span> }
+            </div>
+        }
+        <div class="prompt">
+            <textarea id="prompt" rows="2" @ref="_prompt" placeholder="Type your message… (Enter new line, Shift+Enter sends)"
+                      @bind="Text" @bind:event="oninput" disabled="@(Session.State != SessionState.Idle)"></textarea>
+        </div>
+    </footer>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SessionHost Session { get; set; } = default!;
+
+    private string Text
+    {
+        get => Session.Draft;
+        set => Session.Draft = value;
+    }
+    private SessionHost? _watched;
+    private ElementReference _prompt;
+    private DotNetObjectReference<SessionView>? _self;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_watched, Session)) return;
+        if (_watched is not null) _watched.Changed -= OnChanged;
+        _watched = Session;
+        _watched.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        // Shift+Enter (or Ctrl+Enter) sends, Enter is a new line, and pasting files or a picture attaches them.
+        _self = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("ralfPrompt.attach", _prompt, _self);
+    }
+
+    /// <summary>The prompt's Shift+Enter: the text is passed along so the draft is current even if the last keystroke is still on its way.</summary>
+    [JSInvokable]
+    public void SendFromKey(string text)
+    {
+        Session.Draft = text;
+        if (Session.Send(text)) Session.Draft = "";
+    }
+
+    /// <summary>Ctrl+V in the prompt with files or a picture on the clipboard.</summary>
+    [JSInvokable]
+    public void PasteAttachments()
+    {
+        if (Session.State == SessionState.Idle && Provider.GetService(typeof(IClipboardSource)) is IClipboardSource clipboard)
+            Session.AttachFromClipboard(clipboard);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_watched is not null) _watched.Changed -= OnChanged;
+        try { await JS.InvokeVoidAsync("ralfPrompt.detach", _prompt); } catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or JSException) { }
+        _self?.Dispose();
+    }
+}

@@ -38,7 +38,7 @@ assente, `F5` non c'è. Override via env: `RALFAI_FolderCommand`.
 
 ### Context .NET 10 e .NET 11
 
-`--context dotnet` genera progetti `net10.0` (C# 14); `--context dotnet11` genera progetti `net11.0`
+`--context dotnet` genera progetti `net11.0` (C# 15); `--context dotnet11` genera progetti `net11.0`
 (C# 15, serve l'SDK 11 installato per compilarli). `--context dotnet` segue l'ultima versione uscita (oggi uguale a
 `dotnet10`). Sono file YAML con gli stessi strumenti e lo stesso flusso (scaffold in `src/`, build, test); cambiano
 framework e versione di C# nel prompt.
@@ -356,6 +356,55 @@ non sa rappresentarle e le scrive come `?`: era il `❯` del prompt che compariv
 Si forza con `"Ui": { "Glyphs": "ascii" }` (valori `auto`, `unicode`, `ascii`; variabile d'ambiente `RALFAI_Ui__Glyphs`) oppure con `--ascii` sulla riga di comando.
 Anche l'input da pipe viene letto come UTF-8 (prima "è" arrivava come `├¿`) e il testo incollato dalla clipboard di Windows non perde più i caratteri fuori dalla codepage OEM.
 
+### Header e footer fissi (`Ui:FixedFrame`, `--no-frame`)
+
+Nella CLI le prime due righe del terminale sono l'**header** (versione, contesto, modello, cartella) e le ultime due il **footer** (i tasti, `F1 help · F5 clear · F6 context · …`, e a destra i turni e il costo della cartella). Non scorrono mai: la conversazione scorre solo nello spazio in mezzo, quindi si vede sempre dove si è. Cambiando contesto o cartella (`F6`, `F7`) l'header si aggiorna.
+
+Il terminale limita lo scorrimento alle righe centrali (regione di scorrimento ANSI). Conseguenza: le righe che escono dall'alto di quella zona **non entrano nella cronologia del terminale**; per rileggere il passato si usa il log della sessione (`session.md`) o `--no-frame`. Le finestre a tutto schermo (`F1`, `F6`, `F7`) coprono tutto e a chiusura restituiscono le barre; se si ridimensiona la finestra le barre si ridisegnano da sole.
+Non c'è con input da pipe, con uscita rediretta, con un terminale senza ANSI o una finestra più piccola di 40×10. Si spegne con `"Ui": { "FixedFrame": false }` o `--no-frame`.
+
+### RalfAI Studio (finestra)
+
+`ralfs [cartella] [--config <file o cartella>]` apre una finestra con **una tab per cartella**, ognuna una sessione a sé (motore, conversazione e richiesta in corso propri: più sessioni lavorano insieme). Si installa con `.\ops\install-tool.ps1 -Tool ralfs` (vedi in fondo); `ralfs --version` e `ralfs --help` rispondono nel terminale.
+
+- **Con una cartella** apre quella sessione; le altre si aggiungono con **+** (scelta di una cartella). Una cartella già aperta non si duplica: si mostra la sua tab.
+- **Senza argomenti** riapre le sessioni che erano aperte all'ultima chiusura, nello stesso ordine e con la stessa tab in primo piano. Una cartella sparita viene saltata; una che non si riesce ad aprire viene elencata in un avviso. Se non c'è niente da riaprire usa l'ultima cartella della CLI, altrimenti chiede una cartella.
+- L'elenco si salva a ogni cambiamento (apri, chiudi, cambia tab), in `%LOCALAPPDATA%\RalfAI\studio-sessions.json`: torna anche dopo una chiusura anomala.
+- Il pallino sulla tab dice cosa fa la sessione: grigio pronta, azzurro che pulsa al lavoro, giallo in attesa di una tua risposta (un comando che chiede conferma compare come riquadro nella chat di quella sessione). Chiudere una tab che sta lavorando chiede conferma e interrompe la richiesta.
+- La bozza del prompt resta con la sessione quando cambi tab.
+- **Una sola finestra per utente.** Un secondo `ralfs <cartella>` (o `RalfAI.Studio.exe`) non apre un'altra finestra: passa la cartella a quella già aperta, che la porta in primo piano e apre la tab, e termina subito (circa 0,1 s). Senza cartella porta solo la finestra in primo piano. Lo scambio avviene prima che il secondo processo crei finestre, con un mutex con nome (chi è il primo) e una named pipe riservata all'utente corrente (la cartella). Se la prima finestra sta ancora partendo, il secondo processo aspetta fino a 8 s; se nessuno risponde lo dice in un avviso. `--config` di un secondo avvio è ignorato: vale quello della finestra aperta.
+
+Come la CLI usa `config.json`, i contesti e la memoria della cartella.
+
+**Aspetto.** Piatto, con i comandi nativi di Windows: in alto una **barra degli strumenti** (`ToolStrip`) con tutti i pulsanti, sotto le **tab**, poi la conversazione (o i file) e il prompt, in basso una **barra di stato** (`StatusStrip`). Barra degli strumenti, tab e barra di stato non scorrono mai: scorre solo la conversazione, che segue la fine finché non scorri verso l'alto.
+
+- **Barra degli strumenti:** *Open folder…*, *Close tab* | *Chat*, *Files* (quello attivo è premuto) | *Attach*, *Send*, *Stop* | *New file*, *New folder*, *Import…*, *Rename*, *Copy to…*, *Move to…*, *Delete* | *Save*, *Discard*, *Close file*. Un pulsante è grigio quando non si può usare: *Send* senza testo o mentre l'agente lavora, *Stop* se non lavora, i comandi sui file fuori dalla vista Files o senza selezione, *Save* e *Discard* senza modifiche non salvate. Il suggerimento (tooltip) di ogni pulsante spiega cosa fa.
+- **Barra di stato:** a sinistra lo stato (*ready*, cosa sta facendo l'agente, *waiting for your answer…*, oppure il messaggio dell'ultima operazione sui file) e le note sugli allegati rifiutati; a destra contesto, modello, turni e costo, cartella. Segue la tab attiva.
+- **Modello di ogni tab:** a destra della barra degli strumenti il menu *Model: …* mostra il modello della tab attiva e permette di sceglierne un altro; ogni tab ha il suo. Cambiando, la conversazione continua con il nuovo modello (un nuovo motore sulla stessa cartella riprende la conversazione dal log) e in chat compare *Now talking to …*. Il menu è grigio mentre una richiesta è in corso e non compare se la configurazione offre un solo modello. La scelta è ricordata per cartella (`connection:` in `.ralfai/config.yaml`) e ripristinata a ogni apertura; se quel modello non è più configurato si usa quello predefinito. I modelli offerti sono quelli di `config.json` con la chiave presente (una chiave ancora `<your-…>` esclude il provider): il modello predefinito di ciascun provider (`AzureAIFoundry:ModelId`, `OpenAI:ModelId`, `Anthropic:ModelId`) e, in più, quelli elencati sotto `Models` del provider, per esempio `"AzureAIFoundry": { "ModelId": "gpt", "Models": { "deepseek": { "ModelId": "DeepSeek-R1" } } }` oppure `"OpenAI": { "ModelId": "gpt-5.1", "Models": { "gpt-5.1-mini": {} } }`. Il costo di ogni richiesta usa il prezzo (`Pricing`) del provider e del modello scelti.
+- **Aspetto e font:** la finestra parte **massimizzata** (la dimensione normale è quella a cui torna). Il pulsante *Font…* a destra della barra degli strumenti apre la finestra dei caratteri di Windows, con tutti i font installati: la famiglia e la dimensione scelte valgono per la pagina (conversazione, tab, file, prompt, dimensione del testo di Monaco) e per le barre native, subito e a ogni avvio successivo (`%LOCALAPPDATA%\RalfAI\studio-layout.json`, dimensione da 8 a 28 pt; predefinito Segoe UI 11 pt, più grande di prima). Il blocco del prompt è più alto (almeno circa cinque righe) e si ridimensiona trascinando l'angolo in basso a destra; il codice nelle risposte resta in Consolas. Con un carattere molto grande su una finestra stretta i pulsanti che non entrano finiscono nel menu «»» a fine barra.
+- **Prompt:** **Invio va a capo**, **Maiusc+Invio** (o Ctrl+Invio) **invia**, come nella CLI dove Invio va a capo e Ctrl+Invio invia. Il prompt è bloccato mentre l'agente lavora; **Stop** interrompe.
+- Il tema chiaro/scuro della pagina segue Windows; le barre native restano chiare (il tema scuro non è stato provato).
+- Gli appunti e la sessione master: gli appunti ci sono (sotto), la sessione master arriva nella fase successiva (vedi ROADMAP).
+
+**Vista Files.** I pulsanti **Chat / Files** della barra degli strumenti cambiano la vista della tab; il prompt e la barra di stato restano, quindi si può scrivere all'agente mentre si guardano i file.
+
+- A sinistra la cartella della sessione (cartelle prima, poi file; `.git` e `.ralfai` nascosti). Un clic seleziona, un doppio clic entra in una cartella o apre un file; `..` risale. Non si esce mai dalla cartella della sessione.
+- **New file / New folder** (nel posto in cui sei), **Rename**, **Copy to…**, **Move to…** (la barra degli strumenti apre sopra l'elenco una riga in cui si scrive il nome o la cartella di destinazione, vuota = la radice), **Delete** (chiede conferma e manda nel Cestino, quindi si può recuperare), **Import…** (sceglie file da qualsiasi parte del disco e li copia nella cartella). Se un nome è già preso, Copy e Import numerano il nuovo (`a (2).txt`); Rename e Move rifiutano.
+- A destra l'editor **Monaco**, anche per file nuovi: colorazione per tipo di file, il JSON è validato. **Ctrl+S** o **Save** (barra degli strumenti) salva; il punto ● accanto al nome dice che ci sono modifiche non salvate. **Discard** rilegge il file; non si apre un altro file finché ci sono modifiche non salvate.
+- Si aprono solo file di testo fino a 2 MB (binari e file grandi vengono rifiutati con un messaggio). Il BOM UTF-8 di un file che lo aveva resta; i file nuovi non lo hanno.
+- Il file aperto e le modifiche non salvate restano con la sessione quando cambi tab.
+
+**Allegati dagli appunti.** Il pulsante **Attach** della barra degli strumenti (o **Ctrl+V** nel prompt quando gli appunti contengono file o un'immagine) allega al **prossimo messaggio di quella sessione** ciò che hai negli appunti di Windows: file copiati in Esplora risorse, oppure un'immagine (per esempio uno screenshot). Il testo incollato resta un normale incolla.
+
+- Gli allegati compaiono come etichette sopra il prompt, con una × per toglierli; restano con la sessione finché non mandi il messaggio. Nella conversazione il messaggio mostra il testo che hai scritto e sotto `📎 nome, nome`.
+- Un file che è già nella cartella della sessione viene usato dov'è; ogni altro file (e un'immagine senza file) viene salvato in `.ralfai/attachments` della cartella, con un numero se il nome è già preso, così l'agente lo legge per percorso. Al modello arriva il testo più l'elenco dei percorsi; le immagini gli vengono anche mostrate (come con `@immagine.png`, che in Studio funziona ora come nella CLI).
+- Limiti: 12 allegati per messaggio, 10 MB per file (le immagini oltre 20 MB sono rifiutate, quelle grandi vengono ridotte a 2048 px), niente cartelle (si importano in Files e si nominano nel messaggio). Un rifiuto compare come nota accanto alle etichette.
+- Le copie in `.ralfai/attachments` restano finché non le togli tu (togliere l'etichetta non le cancella); quella cartella non appare in Files e `/undo` non la tocca.
+- Monaco è incluso nell'app (`wwwroot\lib\monaco`, versione 0.52.2, licenza MIT): non serve la rete. Ci sono i linguaggi di base e il servizio del JSON; i servizi di TypeScript, CSS e HTML (circa 7 MB) non sono inclusi, quindi quei file hanno colorazione ma non suggerimenti.
+- Ogni scrittura è annunciata a `FileChangeNotifier`: se l'agente sta lavorando, il suo `/undo` riporta indietro anche le modifiche fatte da qui durante quel turno. Fuori dai turni non si registra niente (una modifica a mano non è una modifica dell'agente).
+
+Senza installare si lancia dalla build (`src\RalfAI.Studio\RalfAI.Studio\bin\Debug\net11.0-windows\RalfAI.Studio.exe`); anche così vale la finestra unica.
+
 ### Cronologia: scorrere indietro (`Ui:FullScreen`)
 
 La conversazione resta nella cronologia del terminale: si scorre indietro con la rotella o con la barra di scorrimento.
@@ -438,32 +487,11 @@ Configurare le tariffe USD per milione di token:
 
 ## RalfAI Studio (Blazor Hybrid)
 
-Installazione globale e avvio:
-
-```powershell
-.\ops\install-studio-tool.ps1
-ralf-studio D:\progetto
-```
-
-Verifica versione e guida:
-
-```powershell
-ralf-studio --version
-ralf-studio --help
-```
-
-Per installarlo nel manifest locale usare `install-studio-tool.ps1 -Local`, quindi eseguirlo
-dalla cartella `src` con `dotnet tool run ralf-studio -- D:\progetto`.
-
-In alternativa, senza installazione:
+La finestra (barra degli strumenti e di stato native, tab per cartella, vista Files con Monaco, allegati dagli appunti) è descritta sopra, in "RalfAI Studio (finestra)". Richiede Windows, il .NET 11 Desktop Runtime e WebView2. Si installa come tool `ralfs` (sezione sotto); senza installare:
 
 ```bash
 dotnet run --project src/RalfAI.Studio/RalfAI.Studio -- D:\progetto
 ```
-
-Richiede Windows, .NET 10 Runtime e WebView2. Offre file tree (esclude `.git`, `bin`, `obj`),
-Monaco Editor con syntax highlighting, salvataggio con `Ctrl+S` e preview Markdown live tramite
-Markdig. Monaco è caricato da CDN e richiede connettività al primo avvio.
 
 ## Client Decision (`IDecisionClient`)
 
@@ -489,23 +517,29 @@ ordinati, punteggio pesato). Più domande sullo stesso stato stanno in un'unica 
 `services.AddRalfDecision()` (usa l'`IConfiguration` registrata). Soglie e opzione "non so" vanno scelte da chi
 chiama: il modello non spiega la risposta.
 
-## Installazione/aggiornamento tool CLI
+## Installazione/aggiornamento dei tool (`ralf` e `ralfs`)
 
 ```powershell
-.\ops\install-tool.ps1           # globale
-.\ops\install-tool.ps1 -Local    # manifest locale sotto src
-.\ops\install-tool.ps1 -DryRun   # mostra cosa farebbe, non cambia nulla
+.\ops\install-tool.ps1                  # ralf (CLI), globale
+.\ops\install-tool.ps1 -Tool ralfs      # ralfs (finestra Studio)
+.\ops\install-tool.ps1 -Tool all        # tutti e due
+.\ops\install-tool.ps1 -Tool all -Local # manifest locale sotto src
+.\ops\install-tool.ps1 -Tool all -DryRun   # mostra cosa farebbe, non cambia nulla
 .\ops\install-tool.ps1 -Feed D:\Dev\NuGetLocalFeed   # feed esplicito
 ```
 
-Lo script impacchetta il tool (`src/RalfAI`) nel **feed locale**, cioè la sorgente `NuGetLocalFeed` di `%APPDATA%\NuGet\NuGet.Config`
-(o `-Feed`): mai dentro il repository, e nessun feed viene creato. Poi installa o aggiorna e controlla che `ralf --version` riporti
-la versione installata. Per aggiornare basta alzare `<Version>` in `src/RalfAI/RalfAI.csproj` e lanciarlo.
+Lo script impacchetta ogni tool nel **feed locale**, cioè la sorgente `NuGetLocalFeed` di `%APPDATA%\NuGet\NuGet.Config`
+(o `-Feed`): mai dentro il repository, e nessun feed viene creato. Poi installa o aggiorna e controlla che `ralf --version` / `ralfs --version` riportino
+la versione installata. Per aggiornare basta alzare `<Version>` nel progetto del tool (`src/RalfAI/RalfAI.csproj` per `ralf`, pacchetto `RalfAI`;
+`src/RalfAI.Studio.Tool/RalfAI.Studio.Tool/RalfAI.Studio.Tool.csproj` per `ralfs`, pacchetto `RalfAI.Studio`) e lanciarlo.
+
+`ralfs` è un piccolo programma console che porta con sé la finestra pubblicata (cartella `studio` del pacchetto, 16 MB, solo `win-x64`) e la avvia: un tool non può essere esso stesso
+un'app Windows Forms (`PackAsTool` rifiuta `net11.0-windows`). `ralfs` torna subito al terminale; la finestra si trova in `%USERPROFILE%\.dotnet\tools\.store\ralfai.studio`.
 
 - **Stessa versione, contenuto nuovo**: NuGet tiene in cache una versione per numero, quindi installerebbe la copia vecchia. Se un file del
   tool, del motore, dei provider o dei contesti (`config/contexts`) è più recente del pacchetto già nel feed, lo script si ferma e chiede
   una versione nuova. Se la versione è già installata e nulla è cambiato, non fa niente.
-- **`ralf` in esecuzione**: Windows non permette di sostituire un tool in uso; lo script elenca i processi (PID e ora di avvio) e si ferma.
+- **Tool in esecuzione** (`ralf`, oppure `ralfs`/`RalfAI.Studio`): Windows non permette di sostituire un tool in uso; lo script elenca i processi (PID e ora di avvio), salta quel tool e fa comunque l'altro, poi termina con un errore che dice cosa manca. Non chiude mai un processo.
 - Il pacchetto del tool non ha dipendenze NuGet (è un `DotnetTool` autosufficiente): `RalfAI.Core`, `Abstractions` e `Providers` come pacchetti
   separati, per altri host, si impacchettano a parte con `dotnet pack -o <feed>` e una versione nuova.
 
@@ -533,7 +567,7 @@ prompt: |
 
 **Contesti forniti.** Stanno nel repo in [`config/contexts`](config/contexts), con un `index.yaml` che per ognuno dà
 `version`, `updated` e l'impronta SHA-256 del file (più quelle delle versioni precedenti). Sono: `dotnet` (l'ultima
-versione di .NET, oggi la 10: passerà a 11 quando uscirà), `dotnet10`, `dotnet11`, `rust`, `markdown`, `html`. Nei tre
+versione di .NET, oggi la 11), `dotnet10`, `dotnet11`, `rust`, `markdown`, `html`. Nei tre
 contesti .NET un'applicazione web, se non chiedi altro, è **Blazor Server** (`dotnet new blazor --interactivity Server`)
 con **Tailwind CSS** al posto di Bootstrap (Tailwind v4 caricato con lo script `@tailwindcss/browser`, senza Node.js;
 la build CSS con la CLI standalone solo se la chiedi) e JavaScript solo dove Blazor non basta, come moduli ES con una

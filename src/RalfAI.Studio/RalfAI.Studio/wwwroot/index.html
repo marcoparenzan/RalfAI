@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>RalfAI Studio</title>
+  <base href="/">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app">Loading RalfAI Studio…</div>
+  <div id="blazor-error-ui">
+    RalfAI Studio hit an unexpected UI error.
+    <a href="" class="reload">Reload</a>
+    <button class="dismiss" type="button">×</button>
+  </div>
+  <script>
+    // The conversation is the only thing that scrolls. It follows the end while the user is at the end,
+    // and stays where the user scrolled to otherwise.
+    (function () {
+      var pinned = true;
+      function box() { return document.getElementById('messages'); }
+      document.addEventListener('scroll', function (e) {
+        var m = box();
+        if (m && e.target === m) pinned = m.scrollHeight - m.scrollTop - m.clientHeight < 40;
+      }, true);
+      new MutationObserver(function () {
+        var m = box();
+        if (m && pinned) m.scrollTop = m.scrollHeight;
+      }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    })();
+  </script>
+  <script>
+    // The prompt: Enter is a new line (the textarea's own behaviour), Shift+Enter or Ctrl+Enter sends, and pasting files or a
+    // picture attaches them (the app reads the real clipboard; pasting text is left alone). Both are handled in .NET.
+    window.ralfPrompt = {
+      attach: function (el, dotnet) {
+        var keydown = function (e) {
+          if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey) && !e.isComposing) {
+            e.preventDefault();
+            dotnet.invokeMethodAsync('SendFromKey', el.value);
+          }
+        };
+        var paste = function (e) {
+          if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) {
+            e.preventDefault();
+            dotnet.invokeMethodAsync('PasteAttachments');
+          }
+        };
+        el.addEventListener('keydown', keydown);
+        el.addEventListener('paste', paste);
+        el.__ralf = { keydown: keydown, paste: paste };
+      },
+      detach: function (el) {
+        if (el && el.__ralf) {
+          el.removeEventListener('keydown', el.__ralf.keydown);
+          el.removeEventListener('paste', el.__ralf.paste);
+          el.__ralf = null;
+        }
+      }
+    };
+  </script>
+  <script>
+    // The font of the window (chosen in the toolbar): CSS variables the stylesheet uses, and the size of the editors.
+    window.ralfLayout = {
+      apply: function (family, px) {
+        var root = document.documentElement;
+        root.style.setProperty('--font', '"' + family.replace(/"/g, '') + '", "Segoe UI", system-ui, sans-serif');
+        root.style.setProperty('--size', px + 'px');
+        if (window.monaco) monaco.editor.getEditors().forEach(function (e) { e.updateOptions({ fontSize: Math.round(px * 0.95) }); });
+        window.__ralfFontPx = px;
+      }
+    };
+  </script>
+  <script src="editor.js"></script>
+  <script src="_framework/blazor.webview.js"></script>
+</body>
+</html>

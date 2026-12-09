@@ -1,0 +1,19 @@
+@using RalfAI
+<div class="permission" role="alertdialog" aria-label="Command confirmation">
+    <p class="permission-title">⚠ Ralf wants to run something</p>
+    <p class="permission-why">This @Request.Why.</p>
+    <pre id="permission-command">@CommandText</pre>
+    <div class="permission-actions">
+        <button type="button" id="permission-allow-once" class="primary" @onclick="() => OnAnswer.InvokeAsync(PermissionAnswer.AllowOnce)">Allow once</button>
+        <button type="button" id="permission-allow-always" @onclick="() => OnAnswer.InvokeAsync(PermissionAnswer.AllowAlways)">Always allow @Request.AlwaysPattern</button>
+        <button type="button" id="permission-allow-turn" @onclick="() => OnAnswer.InvokeAsync(PermissionAnswer.AllowRestOfTurn)">Allow everything until this request ends</button>
+        <button type="button" id="permission-deny" class="danger" @onclick="() => OnAnswer.InvokeAsync(PermissionAnswer.Deny)">Deny</button>
+    </div>
+</div>
+@code {
+    [Parameter, EditorRequired] public PermissionRequest Request { get; set; } = default!;
+    [Parameter] public EventCallback<PermissionAnswer> OnAnswer { get; set; }
+
+    // The policy shows a line break as " ⏎ " so that a script cannot pass for one line; here it is drawn as the line break it is.
+    private string CommandText => Request.Command.Replace(" ⏎ ", "\n");
+}

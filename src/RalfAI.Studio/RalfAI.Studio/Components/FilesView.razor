@@ -1,0 +1,130 @@
+@using RalfAI.Studio.Services
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@* The Files view of a session: the folder on the left, the Monaco editor on the right. All logic lives in FileWorkspace. *@
+<div class="files" id="files">
+    <aside class="filelist">
+        <div class="crumb" id="files-path" title="@Session.Folder">📂 @(W.Folder.Length == 0 ? "/" : "/" + W.Folder)</div>
+        @if (W.Prompt != PromptKind.None)
+        {
+            <form class="ask" id="files-ask" @onsubmit="W.SubmitPrompt">
+                <label for="files-input">@W.PromptLabel</label>
+                <input id="files-input" @bind="W.PromptText" @bind:event="oninput" autocomplete="off" />
+                <button type="submit" id="files-ok" class="primary">OK</button>
+                <button type="button" id="files-cancel" @onclick="W.CancelPrompt">Cancel</button>
+            </form>
+        }
+        @if (W.Message is { } message)
+        {
+            <div id="files-message" class="files-message @(W.MessageIsError ? "error" : "")">@message</div>
+        }
+        <ul class="entries" id="files-entries">
+            @if (W.Parent is { } parent)
+            {
+                <li class="entry up" @ondblclick="@(() => W.Navigate(parent))" @onclick="@(() => W.Select(null))">⬆ ..</li>
+            }
+            @foreach (var node in entries)
+            {
+                var path = node.Path;
+                var isFolder = node.IsFolder;
+                <li class="entry @(W.Selected == path ? "selected" : "") @(W.OpenPath == path ? "open" : "")" title="@path"
+                    @onclick="@(() => W.Select(path))" @ondblclick="@(() => OpenEntry(path, isFolder))">
+                    <span class="icon">@(isFolder ? "📁" : "📄")</span>
+                    <span class="entry-name">@node.Name</span>
+                    @if (!isFolder) { <span class="entry-size">@Size(node.Size)</span> }
+                </li>
+            }
+        </ul>
+    </aside>
+
+    <section class="editor-pane">
+        <div class="editor-bar" id="editor-bar">
+            @if (W.OpenPath is { } open)
+            {
+                <strong id="editor-name">@open@(W.Dirty ? " ●" : "")</strong>
+            }
+            else
+            {
+                <span class="dim">Double-click a file to edit it, or create a new one.</span>
+            }
+        </div>
+        <div class="editor-host" id="editor" @ref="_host"></div>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SessionHost Session { get; set; } = default!;
+
+    private FileWorkspace W => Session.Workspace;
+    private ElementReference _host;
+    private DotNetObjectReference<FilesView>? _self;
+    private IReadOnlyList<FileNode> entries = [];
+    private bool _ready;
+    private int _shownRevision = -1;
+    private string? _shownPath;
+    private FileWorkspace? _watched;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_watched, W)) { entries = W.Entries(); return; }
+        if (_watched is not null) _watched.Changed -= OnChanged;
+        _watched = W;
+        _watched.Changed += OnChanged;
+        entries = W.Entries();
+    }
+
+    // The listing is read from disk when something changed, not on every render.
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        entries = W.Entries();
+        StateHasChanged();
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("ralfEditor.create", _host, _self, W.Buffer, W.OpenPath);
+            _ready = true;
+            _shownRevision = W.Revision; _shownPath = W.OpenPath;
+            return;
+        }
+        // The editor shows what the workspace holds: reload it when a file was opened, reloaded, renamed or closed.
+        if (_ready && (_shownRevision != W.Revision || _shownPath != W.OpenPath))
+        {
+            _shownRevision = W.Revision; _shownPath = W.OpenPath;
+            await JS.InvokeVoidAsync("ralfEditor.show", _host, W.Buffer, W.OpenPath);
+            if (W.OpenPath is not null) await JS.InvokeVoidAsync("ralfEditor.focus", _host);
+        }
+    }
+
+    [JSInvokable] public void OnEdited(string text) => W.Edit(text);
+
+    [JSInvokable]
+    public void OnSave(string text)
+    {
+        W.Edit(text);
+        W.Save();
+    }
+
+    private void OpenEntry(string path, bool isFolder)
+    {
+        if (isFolder) W.Navigate(path);
+        else W.Open(path);
+    }
+
+    private static string Size(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:F1} KB",
+        _ => $"{bytes / 1024.0 / 1024:F1} MB"
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_watched is not null) _watched.Changed -= OnChanged;
+        try { await JS.InvokeVoidAsync("ralfEditor.dispose", _host); } catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or JSException) { }
+        _self?.Dispose();
+    }
+}

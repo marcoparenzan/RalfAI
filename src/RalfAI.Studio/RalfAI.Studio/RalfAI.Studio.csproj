@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RalfAI.Studio</RootNamespace>
+    <AssemblyName>RalfAI.Studio</AssemblyName>
+    <Version>2.3.0-net11-preview.1</Version>
+    <Description>RalfAI Studio - a Blazor Hybrid window on the RalfAI engine: header and footer that never scroll, one tab per folder.</Description>
+    <ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>None</ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>
+    <NoWarn>$(NoWarn);MSB3277;SKEXP0070;SKEXP0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="0.41.3" />
+    <PackageReference Include="HtmlSanitizer" Version="10.0.1120" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.WindowsForms" Version="11.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The context registry, the folder config and the last-folder memory live in the CLI project: one copy. -->
+    <ProjectReference Include="..\..\RalfAI\RalfAI.csproj" />
+    <ProjectReference Include="..\..\RalfAI.Core\RalfAI.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup><Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>

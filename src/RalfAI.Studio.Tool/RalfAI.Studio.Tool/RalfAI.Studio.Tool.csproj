@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The dotnet tool `ralfs`. A tool cannot itself be a Windows Forms app (PackAsTool refuses net10.0-windows), so this is a small console
+    launcher; the package carries the published RalfAI.Studio window in its "studio" folder and `ralfs` starts it and returns at once.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ralfs</AssemblyName>
+    <RootNamespace>RalfAI.Studio.Tool</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>ralfs</ToolCommandName>
+    <PackageId>RalfAI.Studio</PackageId>
+    <Version>2.3.0-net11-preview.1</Version>
+    <Description>RalfAI Studio - the window of the RalfAI engine: tabs per folder, files and Monaco editor, clipboard attachments. Start it with ralfs [folder].</Description>
+    <Authors>Marco Parenzan</Authors>
+    <Copyright>Copyright (c) 2026 Marco Parenzan</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <StudioProject>$(MSBuildThisFileDirectory)..\..\RalfAI.Studio\RalfAI.Studio\RalfAI.Studio.csproj</StudioProject>
+    <StudioPublishDir>$(MSBuildThisFileDirectory)obj\studio-publish\</StudioPublishDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <!-- Restored and built before this project, but not referenced as an assembly: it is a different target framework. -->
+    <ProjectReference Include="$(StudioProject)" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+  </ItemGroup>
+
+  <!-- Publishes the window and adds its files to what the tool publishes, under "studio". -->
+  <Target Name="StudioIntoPublish" BeforeTargets="ComputeResolvedFilesToPublishList">
+    <MSBuild Projects="$(StudioProject)" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(StudioPublishDir);NoBuild=false" />
+    <ItemGroup>
+      <!-- SkiaSharp ships natives for every platform and their .pdb files (over 200 MB): keep win-x64 only. -->
+      <_StudioFile Include="$(StudioPublishDir)**\*" />
+      <_StudioFile Remove="@(_StudioFile)" Condition="'%(Extension)' == '.pdb'" />
+      <_StudioFile Remove="@(_StudioFile)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(RecursiveDir)', '^runtimes[\\/](?!win-x64[\\/])'))" />
+      <ResolvedFileToPublish Include="@(_StudioFile)">
+        <RelativePath>studio\%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>
