@@ -86,6 +86,9 @@ public sealed class RalfAIApp
             }
         };
 
+        // Header and footer that never scroll (not with piped input, a tiny window or Ui:FixedFrame false).
+        using var frame = FixedFrame.TryStart(_config["Ui:FixedFrame"], AnsiConsole.Profile.Capabilities.Ansi);
+
         var input = new InputCollector(_session.Speech, () => _session.TargetFolder);
 
         while (!appToken.IsCancellationRequested)
@@ -99,7 +102,8 @@ public sealed class RalfAIApp
             using var escSrc = new CancellationTokenSource();
             var escListener = ListenForEscapeAsync(turnCts, escSrc.Token);
 
-            var text = input.Collect(BuildStatusLine());
+            UpdateFrame(frame);
+            var text = input.Collect(frame is null ? BuildStatusLine() : null);
 
             // Stop the escape listener — we're reading input now.
             await escSrc.CancelAsync();
@@ -123,7 +127,8 @@ public sealed class RalfAIApp
 
             if (text.Equals("/clear", StringComparison.OrdinalIgnoreCase))
             {
-                AnsiConsole.Clear();
+                if (frame is not null) frame.Clear();
+                else AnsiConsole.Clear();
                 continue;
             }
 
@@ -211,6 +216,7 @@ public sealed class RalfAIApp
             ShowTurnChanges(turnResult.Changes);
         }
 
+        frame?.Dispose();
         AnsiConsole.Write(new Rule().RuleStyle("grey dim"));
         AnsiConsole.MarkupLine(
             $"  [dim]Session saved → {_session.LogPath}[/]");
@@ -334,6 +340,21 @@ public sealed class RalfAIApp
         var left = _session.UndoableTurns;
         AnsiConsole.MarkupLine($"  [dim]{report.Restored.Count + report.Removed.Count} change(s) reverted" +
                                (left > 0 ? $" · {left} earlier turn{(left == 1 ? "" : "s")} can still be undone" : "") + "[/]");
+    }
+
+    /// <summary>The fixed bars: where we are (header) and the keys and the cost so far (footer).</summary>
+    private void UpdateFrame(FixedFrame? frame)
+    {
+        if (frame is null) return;
+        var trimmed = _session.TargetFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var folderName = Path.GetFileName(trimmed);
+        if (string.IsNullOrEmpty(folderName)) folderName = trimmed;
+        frame.SetHeader($" RalfAI v{AppVersion.Current} · {_session.Context.Name} · {_session.ModelId} · {_session.TargetFolder}"
+                        + (_debug ? " · debug" : ""));
+
+        var cost = _session.GetCostSummary();
+        frame.SetFooter(" F1 help · F5 clear · F6 context · F7 folder · F8 debug · Esc interrupt",
+                        $"{cost.Turns} turns · ${cost.TotalCostUsd:F2} ");
     }
 
     /// <summary>Context · model · folder shown above the prompt, so switching (F6/F7) stays visible.</summary>

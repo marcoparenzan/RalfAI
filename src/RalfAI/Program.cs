@@ -81,6 +81,8 @@ var contextFlagValue = contextFlagIndex >= 0 && contextFlagIndex + 1 < args.Leng
     ? args[contextFlagIndex + 1]
     : null;
 
+FixedFrame.Disabled = args.Contains("--no-frame", StringComparer.Ordinal);
+
 // Loaded before the folder picker so F4 (open in external editor) can use it there too.
 var configuration = RalfAIConfig.Load(configFlagValue);
 

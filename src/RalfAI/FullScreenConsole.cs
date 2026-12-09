@@ -37,8 +37,24 @@ public static class FullScreenConsole
     public static IDisposable? Overlay()
     {
         var session = Enter();
-        if (session is not null) Console.Out.Write("\x1b[2J\x1b[H");      // a clean panel even when already in the alternate buffer
-        return session;
+        if (session is null) return null;
+        FixedFrame.Current?.Suspend();                  // the panel owns the whole screen
+        Console.Out.Write("\x1b[2J\x1b[H");             // a clean panel even when already in the alternate buffer
+        return new PanelScope(session);
+    }
+
+    /// <summary>Closes the panel's screen, then gives the header and footer back.</summary>
+    private sealed class PanelScope(IDisposable session) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            session.Dispose();
+            FixedFrame.Current?.Resume();
+        }
     }
 
     private sealed class Session : IDisposable

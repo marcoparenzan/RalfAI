@@ -26,6 +26,11 @@ public static class FolderConfigStore
 
     public static void SaveDebug(string targetFolder, bool debug) => WriteKey(targetFolder, "debug", debug ? "true" : "false");
 
+    /// <summary>The model connection chosen for this folder (see Studio's Connections), or null for the default one.</summary>
+    public static string? LoadConnection(string targetFolder) => ReadKey(targetFolder, "connection");
+
+    public static void SaveConnection(string targetFolder, string connectionId) => WriteKey(targetFolder, "connection", connectionId);
+
     private static string? ReadKey(string targetFolder, string key)
     {
         try
