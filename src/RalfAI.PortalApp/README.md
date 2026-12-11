@@ -1,6 +1,6 @@
 # RalfAI.PortalApp
 
-Multi-user web chat (Blazor Server, .NET 10) on top of the RalfAI agent engine. Each user has private conversations
+Multi-user web chat (Blazor Server, .NET 11) on top of the RalfAI agent engine. Each user has private conversations
 and a private workspace; Ralf can read attachments and create documents there, with no command execution.
 
 ## Installation / configuration: one home folder
@@ -87,7 +87,7 @@ the application's own `ILogger` output at the levels set in `Logging:LogLevel`.
 
 Typical causes of "does not start":
 - `Portal__Home` missing or pointing at a mount that is not there: the first `[FTL]` line says so.
-- The App Service runtime stack is older than .NET 10: the runtime line shows what is actually running.
+- The App Service runtime stack is older than .NET 11: the runtime line shows what is actually running.
 - Requests rejected with 400 "Invalid Hostname": `AllowedHosts` (default `*`) was restricted to other host names; the rejection is logged by `HostFiltering`.
 - Login form returns 400 after a restart: the antiforgery/cookie keys were not persisted. They are kept in `<Portal:Home>/keys`
   (readable by whoever can read the home folder: protect it like `config.json`).

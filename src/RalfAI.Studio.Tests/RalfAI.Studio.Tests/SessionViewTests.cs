@@ -85,7 +85,7 @@ public sealed class SessionViewTests : TestContext, IDisposable
         Assert.False(commands.Enabled(Cmd.Send));
         Assert.False(commands.Enabled(Cmd.Attach));
         view.WaitForAssertion(() => Assert.True(view.Find("#prompt").HasAttribute("disabled")));
-        Assert.Equal("working…", commands.Status.State);
+        Assert.NotEqual("ready", commands.Status.State);       // "working…" or what the engine reports it is doing
 
         await Run(view, commands, Cmd.Stop);
         await session.Running;

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The dotnet tool `ralfs`. A tool cannot itself be a Windows Forms app (PackAsTool refuses net10.0-windows), so this is a small console
+    The dotnet tool `ralfs`. A tool cannot itself be a Windows Forms app (PackAsTool refuses net11.0-windows), so this is a small console
     launcher; the package carries the published RalfAI.Studio window in its "studio" folder and `ralfs` starts it and returns at once.
   -->
   <PropertyGroup>
