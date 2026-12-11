@@ -23,3 +23,8 @@ src/.vs/
 .ralfai/nupkg/
 .ralfai/verify-tools-*/
 .ralfai/session.jsonl
+
+# Local tool installs and decompiler output (scratch work goes to BuildArtifacts, not here)
+ops/decompiled/
+ops/tools/
+src/.tool-test/
