@@ -4,6 +4,7 @@
     <AssemblyName>ralf</AssemblyName><RootNamespace>RalfAI</RootNamespace><NoWarn>$(NoWarn);SKEXP0070;SKEXP0001</NoWarn>
     <PackAsTool>true</PackAsTool><ToolCommandName>ralf</ToolCommandName><PackageId>RalfAI</PackageId><Version>1.22.1-net11-preview.1</Version>
     <Description>RalfAI — an autonomous coding agent CLI for .NET, Markdown, and HTML/CSS/JS projects.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Spectre.Console" Version="0.57.1" /><PackageReference Include="YamlDotNet" Version="16.3.0" /></ItemGroup>
   <ItemGroup><!-- config/contexts is also the online context source (ContextSync.DefaultSource): one copy of the files. -->
