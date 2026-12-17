@@ -17,7 +17,7 @@
   <ItemGroup>
     <!-- The plugin contract, from D:\Dev\NuGetLocalFeed: the host loads this project's published output and
          matches its own copy of the contract by identity, so `is IKernelPlugin` works. -->
-    <PackageReference Include="JupyterSharp.Kernels.Abstractions" Version="0.3.1-net11-preview.5" />
+    <PackageReference Include="JupyterSharp.Kernels.Abstractions" Version="0.3.1-net11-preview.6" />
     <PackageReference Include="Markdig" Version="0.37.0" />
   </ItemGroup>
 
